@@ -1,0 +1,10 @@
+[package]
+name = "files-core"
+description = "Platform-neutral building blocks for the Rust port of Files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

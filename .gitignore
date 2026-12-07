@@ -409,3 +409,7 @@ FodyWeavers.xsd
 *.sln.iml
 .idea/
 src/Files.App/Assets/FilesOpenDialog/Files.App.Launcher.exe.sha256
+
+# Rust conversion workspace (rust/)
+/rust/target/
+/rust/.cargo/

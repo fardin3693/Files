@@ -1,0 +1,14 @@
+{
+  "comment": "Single source of truth for context budgets (docs/MEMORY-POLICY.md). Sizes are tenths of a kB; token limits are absolute.",
+  "living_files": {
+    "ledgers/NEXT_AGENT.md": 12,
+    "docs/MEMORY.md": 20,
+    "AGENTS.md": 40,
+    "docs/PLAYBOOK.md": 60,
+    "ledgers/NOTEBOOK.md": 50,
+    "ledgers/DECISIONS.md": 60
+  },
+  "quick_start_tokens": 1000,
+  "full_orientation_tokens": 6000,
+  "session_fold_threshold": 3
+}

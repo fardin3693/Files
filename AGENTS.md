@@ -1,5 +1,11 @@
 # Files Development Guidelines
 
+> **Rust port work:** this file covers the C# app. If you are porting a module
+> to Rust, read [`rust/AGENTS.md`](rust/AGENTS.md) first — it routes you to the
+> module registry (`rust/ledgers/PORT_STATUS.tsv`), the handoff file, and the
+> session rules that keep work continuous across agent chats.
+
+
 This project is a C#/.NET WinUI 3 desktop app; an alternative to File Explorer.
 
 - Protect context usage. Any command with unknown or potentially large output must be capped. Prefer targeted commands such as `rg`, `Get-Content -TotalCount`, `Select-Object -First`, or focused `git diff -- <path>`; for example, `COMMAND 2>&1 | Select-Object -First 200`. If a line cap is still too noisy, narrow the query instead of dumping full output.

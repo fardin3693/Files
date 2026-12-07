@@ -1,0 +1,3 @@
+# csharp	deleted_in_session	replaced_by	pr	notes
+# Append-only: one row per C# file removed because a Rust module replaced it.
+# Only add a row after the module is `done` (see docs/PLAYBOOK.md §7).

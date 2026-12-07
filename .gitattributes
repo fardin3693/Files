@@ -63,3 +63,11 @@
 #*.RTF   diff=astextplain
 
 *.h linguist-language=C++
+
+###############################################################################
+# Rust conversion workspace (rust/)
+###############################################################################
+*.rs       text eol=lf
+Cargo.toml text eol=lf
+Cargo.lock text eol=lf
+*.sh       text eol=lf

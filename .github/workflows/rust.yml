@@ -41,6 +41,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+      - name: Check ledgers
+        run: bash scripts/check-ledgers.sh
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy

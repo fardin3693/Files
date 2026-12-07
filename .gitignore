@@ -413,3 +413,5 @@ src/Files.App/Assets/FilesOpenDialog/Files.App.Launcher.exe.sha256
 # Rust conversion workspace (rust/)
 /rust/target/
 /rust/.cargo/
+/rust/ledgers/sessions/.state.json
+/rust/__pycache__/

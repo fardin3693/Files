@@ -1,33 +1,38 @@
 # Port status
 
-Updated 2026-12-07.
+> **This file is a human summary. The machine-readable truth is
+> [`../ledgers/PORT_STATUS.tsv`](../ledgers/PORT_STATUS.tsv)** — see
+> [`../docs/MEMORY.md`](../docs/MEMORY.md) for the live snapshot and
+> [`../ledgers/NEXT_AGENT.md`](../ledgers/NEXT_AGENT.md) for the next task.
+> Do not list per-module state here; it drifts.
 
-## Done
+## Where the port stands
 
-- [x] Rust workspace (`rust/Cargo.toml`) with `files-core` and `files-cli`.
-- [x] Toolchain installable in the sandbox: `rust/scripts/setup.sh`
-      (PyPI `rustc-bin` wheels, linker config, smoke test) and `--rustup` for
-      normal machines.
-- [x] `files-core::natural_sort` - port of `NaturalStringComparer` with 8 tests.
-- [x] `files-core::size_format` - port of `ToSizeString` with 4 tests.
-- [x] `files-cli` - natural-sorted directory listing with sizes.
-- [x] `cargo test --workspace` green: 12 unit tests, 2 doctests, CLI smoke test.
+The workspace, toolchain and the memory system that keeps agent chats
+continuous are in place. Two pure-logic modules are ported and green; the next
+step is path normalisation, followed by file-extension predicates and regex
+helpers.
 
-## Next
+| Area | State |
+| ---- | ----- |
+| Toolchain (sandbox + rustup) | done — `scripts/setup.sh` |
+| `files-core` (platform-neutral logic) | 2 modules ported, tests green |
+| `files-cli` (reference harness) | done — natural-sorted listing |
+| Agent memory (ledgers, sessions, handoff) | done — `rust/AGENTS.md` |
+| Storage / interop / archives / UI | not started (sequence in the registry) |
 
-1. **`files-core::path`** - port `Helpers/PathNormalization.cs`
-   (`NormalizePath`, `GetPathRoot`) and `Helpers/LocationHelpers.cs`. These are
-   pure string rules and are on the critical path for storage.
-2. **`files-core::patterns`** - port `Helpers/RegexHelpers.cs` and the wildcard
-   matching used by search.
-3. **`files-storage` crate** - start with read-only enumeration and watching
-   (`notify` crate, fetched from git). Keep write operations in C# until the
-   read path is proven in the app.
-4. **Windows job** - extend CI with `cargo test --workspace` on Linux and
-   `cargo build --target x86_64-pc-windows-msvc` on Windows.
+## How the port stays continuous
 
-## Decisions to make before the UI stage
+- `rust/AGENTS.md` — router every agent reads first.
+- `rust/docs/PLAYBOOK.md` — the loop a module goes through, done criteria.
+- `rust/ledgers/` — registry, build log, changelog, decisions, dependencies,
+  notebook, retired list, per-session narratives.
+- `rust/scripts/rustwork` — `state`, `fresh`, `claim`, `note`, `done`, `handoff`.
+- `rust/scripts/check-ledgers.sh` — consistency checks (run in CI).
 
-- Shell UI: native Rust window + existing XAML islands, or a web-based surface?
-- Out-of-process `Files.App.Server` replacement contract.
-- Whether `rg`-style search moves to Rust first (self-contained, high value).
+## Known constraints
+
+- Sandbox network: `static.rust-lang.org` and `crates.io` blocked; toolchain
+  from PyPI wheels, dependencies from git (`README.md`, `DEPENDENCIES.md`).
+- `rustfmt`/`clippy` unavailable locally; CI enforces both.
+- No Rust WinUI binding; UI work is deferred pending D-0007.

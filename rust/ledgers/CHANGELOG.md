@@ -17,6 +17,8 @@
 > per-module detail lives in `ledgers/sessions/`.
 
 ### Added
+- Context hygiene: `docs/MEMORY-POLICY.md`, `ledgers/budgets.json`,
+  `rustwork close` and `rustwork compact`. Session `S-0003`.
 - Workspace: `files-core` + `files-cli`, toolchain setup scripts, linker config
   generator, ledger tooling (`scripts/rustwork`, `scripts/check-ledgers.sh`).
   Files: `rust/Cargo.toml`, `rust/scripts/*`. Session `S-0001`.

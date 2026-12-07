@@ -41,8 +41,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - name: Check ledgers
+      - name: Check ledgers and context budgets
         run: bash scripts/check-ledgers.sh
+      - name: Context handover gate
+        # Fails if a living file is over budget (docs/MEMORY-POLICY.md).
+        run: python3 scripts/rustwork close --no-compact
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy

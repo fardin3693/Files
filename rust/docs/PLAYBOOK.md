@@ -13,47 +13,20 @@ acceptance predicate in the ledger is met and the session is logged.
 
 ## 0. Mandatory start sequence
 
-Run these in order. Do not skip; several are cheap and catch everything.
-
-| # | Read / run | Why |
-|---|------------|-----|
-| 1 | `rust/AGENTS.md` | entry router, hard rules |
-| 2 | `rust/docs/MEMORY.md` | project state snapshot (10 lines) |
-| 3 | `rust/ledgers/PORT_STATUS.tsv` | pick a module that is `todo` and whose notes allow it |
-| 4 | opening of `rust/ledgers/BUILD_LOG.md` | the last 3 entries: what was tried, what broke |
-| 5 | `rust/ledgers/CHANGELOG.md` (Unreleased) | what is in flight from other agents |
-| 6 | `rust/ledgers/NEXT_AGENT.md` | handoff from the previous session |
-| 7 | the C# source named in the ledger row | the port's spec and test oracle |
-| 8 | the existing Rust module + tests | match its style before adding |
-
-Also run and record the baseline:
-
-```bash
-source rust/scripts/env.sh
-cd rust && cargo test --workspace && cargo run -q -p files-cli -- --help >/dev/null
-```
-
-If the baseline is red, **stop porting** and fix or bundle it in
-(`rustwork state red`) before doing anything else.
+Read order and baseline are in `rust/AGENTS.md` §1/§4 (~1.5 k tokens). Then, for
+the module you claim, read its registry row, its C# source, and the existing
+Rust module + tests before writing anything. A red `cargo test` gets fixed
+before new work starts.
 
 ---
 
 ## 1. Claiming work (keeps parallel agents from colliding)
 
-```bash
-rustwork claim core.file_extensions
-```
-
-This renames the module (e.g. `core.file_extensions` → `core.file_extensions.claim-A00-20261207T161500Z`),
-writes `phase=claimed`, and opens a session draft `S-00NN`. One module has one
-owner until its session is closed or expired (24 h). To find abandoned claims:
-
-```bash
-rustwork state                 # lists claims with age; stale > 24 h are flagged
-```
-
-Never edit a line owned by another live claim. If a dependency blocks you, work
-on the *dependency* first or take a different module — see §2.
+`rustwork claim <module>` appends `.claim-<agent>-<stamp>` to the module id,
+sets `phase=claimed`, and opens a session draft. One module, one owner, until the
+session closes or the claim expires (24 h; `rustwork state` flags stale ones).
+Never edit another live claim's row — work on its dependency or take another
+module.
 
 ---
 
@@ -65,16 +38,9 @@ finish X first. Cross-cutting decisions are in `ledgers/DECISIONS.md` — a modu
 blocked by an open decision must not be started (e.g. `server.ipc` is blocked
 by D-0007).
 
-Rows move through `planned`/`blocked` → `todo` → `claimed` → `done`. Only `todo`
-rows are claimable. When the dependency lands or the decision closes, promote
-the row — this is a deliberate act so nobody starts a module whose blocker
-still exists:
-
-```bash
-rustwork promote core.patterns --decision-closed --unblock   # after D-0005
-rustwork promote storage.enumerate --unblock                 # after core.path
-rustwork promote <module>                                    # planned -> todo
-```
+Only `todo` rows are claimable. When a dependency lands or a decision closes,
+promote deliberately so nobody starts against a stale blocker:
+`rustwork promote <module> [--decision-closed] [--unblock]`.
 
 ---
 
@@ -103,47 +69,56 @@ rustwork promote <module>                                    # planned -> todo
 
 ## 4. Definition of done
 
-A module may be marked `done` only when all are true:
-
-- [ ] Rust implementation merged on the branch with a doc comment naming the C# source.
-- [ ] `cargo test -p <crate>` includes the ported edge-case tests and passes.
-- [ ] The ledger `predicate` is satisfied verbatim (symbols and test counts are checked).
-- [ ] Deviations documented (culture, precision, API differences) in the session file.
-- [ ] `CHANGELOG.md` has an Unreleased entry with files touched.
-- [ ] `PORT_STATUS.tsv` row has `phase=done`, owner, session id, predicate result.
-- [ ] `file-health.sh` passes (`rust/scripts/check-ledgers.sh` too).
-- [ ] No C# project was moved out of `Files.slnx` in the same change.
+All must be true: implementation has a doc comment naming the C# source; the
+registry `predicate` is satisfied verbatim (symbols + test counts);
+`cargo test -p <crate>` covers the ported edge cases; deviations documented in
+the session file; a CHANGELOG line with files touched; the row is `phase=done`
+with owner + session; `check-ledgers.sh` passes; no C# project moved in the same
+change.
 
 ---
 
 ## 5. Writing the memory (the point of this system)
 
-Every session **must** leave, in this order:
+In order, then close:
 
-1. **CHANGELOG entry** — `[Unreleased] / <type>: <module> — <one-line behaviour>` plus a *Files* list. This is what a human skims.
-2. **Session file** — `rust/ledgers/sessions/S-00NN-<slug>.md` from the template. The full narrative: what was read, what was tried, what passed, what differs, what the next agent should know. Written for someone with zero context.
-3. **Ledger update** — status row, decisions log, and `docs/MEMORY.md` snapshot (regenerated by `rustwork state`).
-4. **Handoff** — `rustwork handoff` archives the old `NEXT_AGENT.md` into
-   `ledgers/HANDOFFS.md` and writes the new single next step.
+1. **CHANGELOG** — one line per behaviour change, with files touched.
+2. **Session file** — full narrative from `sessions/_TEMPLATE.md` (what was
+   read, tried, passed, deviates, and what the next agent needs).
+3. **Ledger** — row to `done` (`rustwork done <module> --tests N --note "…"`).
+4. **Close** — `rustwork close --next "<one task>"`; it archives the handoff,
+   folds old sessions, refreshes `MEMORY.md` and enforces budgets.
 
-Write facts, not encouragement. "`normalize_path` uppercases drive letters; C#
-`GetFullPath` does not — intentional, matches Explorer sort order" is useful;
-"made good progress" is not.
+Facts, not encouragement. "`normalize_path` uppercases drive letters; C#
+`GetFullPath` does not — intentional" is useful; "made good progress" is not.
+
+### You are also the next agent's editor
+
+Every session must leave the memory **smaller or better**, never just longer:
+
+- **Fixed a notebook trap?** Delete it from `NOTEBOOK.md` and add the fact to
+  `CHANGELOG.md` *Fixed*. The notebook is for *live* traps only.
+- **Decision answered?** Collapse its options to one line in `DECISIONS.md` and
+  `rustwork promote` the blocked modules.
+- **Module finished?** Its detailed sessions become one `*.BLOCK.md`
+  (`close` does this at 3 files). Do not let a module accumulate narratives.
+- **Stale pointer?** If a file names something that no longer exists (renamed
+  script, removed flag), fix it now — a wrong pointer costs the next chat more
+  than a missing one.
+- **Never delete**: build-log entries, released changelog sections, accepted
+  decisions, retired rows, unfolded narratives.
+
+Budgets and retention: [`MEMORY-POLICY.md`](MEMORY-POLICY.md). `close` fails if
+you leave a living file over budget, so cleanup is enforced, not advisory.
 
 ---
 
 ## 6. Multi-agent etiquette
 
-- Exactly one live session may own a module; use claims, don't ask permission.
-- Prefer small sessions. A session that owns one finished module beats one that
-  half-finished three.
-- If you must stop mid-module, record the exact next command in the session
-  file and `DEPENDENCIES.md`; never leave a module `claimed` silently.
-- Conflicts: `rustwork` refuses a claim on a module owned by another agent;
-  take the next `todo` row instead of force-releasing (releasing is the
-  owner's job, or an expired claim's).
-- Touch `rust/` and `.github/workflows/rust.yml` only. The C# tree changes only
-  when a module is retired, in its own PR.
+One owner per module (claims, not permission). Prefer small sessions that finish
+one module over large ones that half-finish three. Stopping early is fine if you
+leave the exact next command in the session file and release the claim. Touch
+`rust/` only; the C# tree changes when a module is retired, in its own PR.
 
 ---
 
@@ -160,12 +135,7 @@ Only after the Rust implementation is exercised and `done`:
 
 ## 8. Escalating
 
-Escalate to a human (and stop) when:
-
-- a C# behaviour cannot be reproduced without Windows-only state (COM, registry,
-  locale) and the ledger predicate assumes it;
-- a module needs a dependency that cannot be fetched in the sandbox;
-- a decision in `DECISIONS.md` is marked `open` and blocks the module.
-
-Record the question in the session file under *Open questions* and in
-`NEXT_AGENT.md`; continue with a different module.
+Stop and ask a human when a behaviour needs Windows-only state (COM, registry,
+locale), a dependency cannot be fetched, or an `open` decision blocks you.
+Record the question in the session file and `NEXT_AGENT.md`, then take a
+different module.

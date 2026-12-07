@@ -18,16 +18,19 @@ rust/
 │   ├── DECISIONS.md        ADR log; open decisions block modules
 │   ├── NEXT_AGENT.md       handoff: the next single task
 │   ├── DEPENDENCIES.md     crate provenance (git-only in the sandbox)
-│   ├── NOTEBOOK.md         gotchas learned the hard way
+│   ├── NOTEBOOK.md         live gotchas only (fixed ones are pruned)
+│   ├── HANDOFFS.md         archive of outgoing handoffs (auto)
+│   ├── budgets.json        context budgets, single source of truth
 │   ├── RETIRED.tsv         C# files removed after Rust replacement
-│   └── sessions/           S-00NN-<slug>.md narratives
+│   └── sessions/           S-00NN-<slug>.md narratives + <module>.BLOCK.md
 ├── scripts/
 │   ├── setup.sh            install toolchain, write config, build + test
 │   ├── env.sh              put rustc/cargo on PATH in a shell
-│   ├── rustwork            session lifecycle CLI (state/claim/done/handoff)
-│   └── check-ledgers.sh    ledger consistency check
+│   ├── rustwork            session CLI (state/claim/done/close/compact/handoff)
+│   └── check-ledgers.sh    schema + budget gate (also in CI)
 └── docs/
     ├── MEMORY.md           current-state snapshot
+    ├── MEMORY-POLICY.md    what to keep, prune, and archive (budgets)
     ├── PLAYBOOK.md         how a module moves from todo to done
     ├── CONVERSION.md       C# → Rust guardrails and layering
     └── STATUS.md           human-facing summary
@@ -39,8 +42,9 @@ rust/
 bash rust/scripts/setup.sh              # once per machine
 source rust/scripts/env.sh              # every new shell
 
-rust/scripts/rustwork state             # claims, counters, health
+rust/scripts/rustwork state             # claims, counters, health, bloat
 rust/scripts/rustwork fresh core.path   # brief + baseline for the next module
+rust/scripts/rustwork close --next "…"  # end a session: archive + budget gate
 
 cd rust && cargo test --workspace
 cargo run -p files-cli -- --size ..     # natural-sorted listing with sizes

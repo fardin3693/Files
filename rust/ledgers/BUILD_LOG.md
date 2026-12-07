@@ -18,6 +18,19 @@
 
 ---
 
+## S-0003 — 2026-12-07 — A00
+**Module:** infra (no module closed)
+**Goal:** Make context growth self-limiting so each session leaves a lighter memory.
+**Did:** Added `docs/MEMORY-POLICY.md` + `ledgers/budgets.json`; `rustwork close`
+(archive + fold + budget gate, non-zero exit) and `rustwork compact` (session ->
+BLOCK.md, placeholders filtered); budget checks in `check-ledgers.sh` and CI;
+trimmed AGENTS.md 6.9->3.7 kB, PLAYBOOK 7.2->5.9 kB. Start cost ~0.8 k tokens,
+full orientation ~4.6 k (was ~12 k).
+**State:** green — close clean (exit 0); padded-notebook test exits 1; 12+2 tests.
+**Broke / reverted:** first budget checker used floating kB in bash arithmetic
+and disagreed with the Python gate; replaced with integer tenths in one JSON.
+**Next:** `core.path`
+
 ## S-0002 — 2026-12-07 — A00
 **Module:** infra (no module closed)
 **Did:** Added the agent memory system (`AGENTS.md`, MEMORY/PLAYBOOK, ledgers,

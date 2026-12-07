@@ -110,6 +110,45 @@ if [[ -f "$LEDGERS/PORT_STATUS.tsv" && -f "$LEDGERS/CHANGELOG.md" ]]; then
   done
 fi
 
+# 6b. Context budgets (see docs/MEMORY-POLICY.md)
+budget() {  # file budget_kb label
+  local file="$1" budget="$2" label="$3"
+  if [[ ! -f "$ROOT/$file" ]]; then bad "$label missing"; return; fi
+  # budget is in tenths of a kB (see ledgers/budgets.json)
+  local bytes tenths
+  bytes=$(wc -c <"$ROOT/$file")
+  tenths=$(( bytes * 10 / 1024 ))
+  if (( bytes * 10 > budget * 1024 )); then
+    bad "$label is $(( tenths / 10 )).$(( tenths % 10 )) kB (budget $(( budget / 10 )).$(( budget % 10 )) kB) - archive or merge per docs/MEMORY-POLICY.md"
+  else
+    ok "$label $(( tenths / 10 )).$(( tenths % 10 )) kB / $(( budget / 10 )).$(( budget % 10 )) kB"
+  fi
+}
+# Budgets come from ledgers/budgets.json so the two checkers cannot disagree.
+budgets_json="$LEDGERS/budgets.json"
+if [[ -f "$budgets_json" ]]; then
+  while IFS=$'\t' read -r file kb; do
+    budget "$file" "$kb" "$(basename "$file") budget"
+  done < <(python3 - "$budgets_json" <<'PYEOF'
+import json, sys
+data = json.load(open(sys.argv[1]))
+for name, tenths in data["living_files"].items():
+    print(f"{name}\t{tenths}")
+PYEOF
+)
+else
+  bad "ledgers/budgets.json missing (single source of truth for budgets)"
+fi
+
+# 6c. Sessions must not pile up: 3+ detailed files for one module means compact
+if compgen -G "$LEDGERS/sessions/*.md" >/dev/null; then
+  for module in $(grep -l '\*\*Module(s):' "$LEDGERS"/sessions/*.md 2>/dev/null \
+      | xargs -r sed -n 's/.*\*\*Module(s):\*\* `\([^`]*\)`.*/\1/p' | sort | uniq -c \
+      | awk -v t="$(python3 -c "import json;print(int(round(json.load(open('$LEDGERS/budgets.json'))['session_fold_threshold'])))")" '$1 >= t {print $2}'); do
+    bad "$module has 3+ session files - run: rustwork compact $module"
+  done
+fi
+
 # 7. Rust workspace sanity: no external deps without a record
 lock="$ROOT/Cargo.lock"
 dep_doc="$LEDGERS/DEPENDENCIES.md"

@@ -18,6 +18,7 @@
 | D-0005 | open | 2026-12-07 | First git dependency (expected: `regex`, then `serde`) |
 | D-0006 | open | 2026-12-07 | Settings serialization format (JSON vs TOML) |
 | D-0007 | open | 2026-12-07 | UI strategy and WinRT server replacement contract |
+| D-0008 | accepted | 2026-12-07 | Context budgets are enforced, not advisory |
 
 ---
 
@@ -96,3 +97,15 @@
   CsWinRT) has no Rust equivalent.
 - **Blocks:** `ui.shell`, `server.ipc` (both `deferred` until this closes).
 - **Default if unanswered:** keep porting headless modules; the UI stays C#.
+
+## D-0008 — Context budgets are enforced, not advisory
+
+- **Status:** accepted · 2026-12-07 · `S-0003` · modules: infra
+- **Context:** each agent chat pays the full start-read cost; unbounded ledgers
+  make later sessions slower and worse at prioritising.
+- **Decision:** `ledgers/budgets.json` holds per-file budgets; `rustwork close`
+  and `check-ledgers.sh` fail when exceeded; sessions fold into
+  `<module>.BLOCK.md` at 3 files (`docs/MEMORY-POLICY.md`).
+- **Consequences:** raising a budget requires editing the JSON *and* the policy
+  table in one commit with a reason. CI runs `close --no-compact`, so a bloated
+  hand-off breaks the build.

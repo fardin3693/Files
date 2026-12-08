@@ -1,8 +1,9 @@
 # Module 3 (continued) — Sort parity for non-name columns and item classification
 
-Status: **defined, not started.** This document is the brief for the next agent. It
-records what the Windows reference actually does, what the prototype currently does,
-and the decisions that must be made before code is written.
+Status: **complete** (commit `fa74f1f`), reviewed and accepted in the step-0 gate
+recorded in `docs/OMARCHY-FS-FOUNDATION-SLICE.md` §0. Sections 1–4 are the brief as
+written before implementation; §4's "Decisions recorded" block and §5–§7 report the
+results. Nothing here is still open except the gaps listed in B7.
 
 Prerequisite reading: `AGENTS.md`, `docs/OMARCHY-MIGRATION.md`,
 `docs/OMARCHY-NAME-SORT-SLICE.md`, `linux/README.md`.

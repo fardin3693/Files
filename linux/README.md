@@ -93,7 +93,7 @@ including how it treats broken symlinks — is unchanged.
 
 ## Current verification status
 
-- Build: **the prototype and all three test executables compile with no warnings**
+- Build: **the prototype and all six test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against a Qt 6.5.3 built from the pinned `qtbase`
   tag inside the sandbox. The sandbox's own package set has no CMake or Qt6, so
   that build used a locally compiled Qt, not the distro package.
@@ -157,6 +157,18 @@ cmake --build linux/build -j
 ctest --test-dir linux/build --output-on-failure
 ```
 
-`name-order-proxy` and `fs-foundation` need no display: they use
-`QCoreApplication`, an in-memory model, and disposable `QTemporaryDir` fixtures.
-No test or manual run may point at a real home directory.
+`name-order-proxy`, `sort-parity`, and `fs-foundation` need no display: they use
+`QCoreApplication`, in-memory models, and disposable `QTemporaryDir` fixtures.
+`sort-parity-view` uses `QApplication` offscreen. No test or manual run may point
+at a real home directory.
+
+For the ICU-enabled re-check (a `-no-icu` Qt cannot do case-insensitive
+collation), use the checked-in helper rather than rebuilding the procedure by
+hand — it reads the test targets from `CMakeLists.txt`:
+
+```bash
+python3 linux/tools/icu-recheck.py      # expects every test binary green
+```
+
+Its header lists the one-time download/extract steps for the
+`PySide6-Essentials==6.5.3` wheel.

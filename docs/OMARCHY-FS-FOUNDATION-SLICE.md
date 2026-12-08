@@ -25,7 +25,8 @@ passed:
    `cmake --build` → exit 0, **0 warnings** under `-Wall -Wextra -Wpedantic`.
 3. **CTest on the unmodified tree:** `deterministic-order`, `name-order-proxy`,
    `sort-parity`, `sort-parity-view` pass; `name-comparison` aborts with the
-   documented `-no-icu` message. This is exactly the recorded 4/5 baseline.
+   documented `-no-icu` message. That is exactly the baseline the sort-parity
+   slice recorded (4/5 at the time; this slice's `fs-foundation` makes it 5/6).
 4. **B1–B10 evidence checked against the code**, not just the document:
    - B1/B2 — `buildLevel()` takes Size from `QFileSystemModel::fileInfo().size()`
      with directories pinned to 0 (matching the reference's `FileSizeBytes = 0`

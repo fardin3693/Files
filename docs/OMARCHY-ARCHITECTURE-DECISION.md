@@ -1,7 +1,8 @@
 # Omarchy migration — Architecture decision (Module 2)
 
 > Status: **C++ + Qt6 selected; prototype now compiles and its core logic is tested headlessly. Desktop/Wayland acceptance remains open.**
-> Branch: `arena/17ddbf53-files` (from `main` @ `2c8215d`)
+> Branch at the time: `arena/17ddbf53-files` (from `main` @ `2c8215d`) — historical
+> record; later slices use their own branches and the current `main`.
 > Date: 2026-12-08
 > Prerequisite: `docs/OMARCHY-BASELINE-INVENTORY.md` (Module 1)
 > User decision: C++ + Qt6; Omarchy-only. User direction: Omarchy testing deferred until after the full migration.

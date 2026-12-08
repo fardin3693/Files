@@ -17,6 +17,13 @@
 > per-module detail lives in `ledgers/sessions/`.
 
 ### Added
+- `core.file_extensions` marked done (13 tests). Session `S-0004`.
+- `files-core::file_extensions` — port of `FileExtensionHelpers`: all 32
+  `Is*`/`Has*` predicates, 35 extension lists as consts (signable set, media
+  lists, `Path.GetExtension` edge cases, directory guard from issue #17094),
+  13 tests + 1 doctest.
+  Files: `rust/crates/files-core/src/file_extensions.rs`,
+  `rust/crates/files-core/src/lib.rs`. Session `S-0004`.
 - Context hygiene: `docs/MEMORY-POLICY.md`, `ledgers/budgets.json`,
   `rustwork close` and `rustwork compact`. Session `S-0003`.
 - Workspace: `files-core` + `files-cli`, toolchain setup scripts, linker config

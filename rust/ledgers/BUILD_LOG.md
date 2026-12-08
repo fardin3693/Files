@@ -18,6 +18,14 @@
 
 ---
 
+## S-0004 — 2026-12-07 — agent
+**Module:** `core.file_extensions` (done)
+**Goal:** Port FileExtensionHelpers
+**Did:** Ported FileExtensionHelpers to files-core::file_extensions: all 32 Is*/Has* predicates, 35 extension lists as consts (extracted from the C#, diffed 0 mismatches), Path.GetExtension + issue-17094 directory guard; 13 unit tests + 1 doctest, every predicate covered.
+**State:** done, tests:13
+**Broke / reverted:** nothing
+**Next:** see ledgers/NEXT_AGENT.md
+
 ## S-0003 — 2026-12-07 — A00
 **Module:** infra (no module closed)
 **Goal:** Make context growth self-limiting so each session leaves a lighter memory.

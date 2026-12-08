@@ -3,11 +3,11 @@
 > New chat: read this, `docs/MEMORY.md`, and the tail of `ledgers/BUILD_LOG.md`
 > (~1.5 k tokens) — that is enough to continue. Rewritten by `rustwork close`.
 
-**Last session:** `S-0003` (2026-12-07) · agent `A00`
+**Last session:** `S-0004` (2026-12-07) · agent `unknown`
 
 ## Do this next
 
-Port core.path (PathNormalization.cs): NormalizePath + GetPathRoot, >=6 tests; decide ToUpperInvariant. core.patterns/core.settings_model stay blocked (D-0005/D-0006).
+core.path — port src/Files.App/Helpers/PathNormalization.cs (NormalizePath + GetPathRoot, >=6 tests; decide ToUpperInvariant). core.patterns/core.settings_model stay blocked (D-0005/D-0006).
 
 ## Traps
 

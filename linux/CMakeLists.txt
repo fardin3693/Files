@@ -34,6 +34,18 @@ target_link_libraries(files-name-sort-core PUBLIC Qt6::Core)
 target_include_directories(files-name-sort-core PUBLIC src/core)
 files_enable_warnings(files-name-sort-core)
 
+# Module 4 filesystem foundation: Linux path semantics, entry metadata, and
+# directory enumeration with structured errors. Qt Core only (QFileInfo/QDir/
+# QUrl), so the tests run headless with QCoreApplication and never need Gui.
+add_library(files-fs-foundation STATIC
+    src/fs/path_semantics.cpp
+    src/fs/entry_metadata.cpp
+    src/fs/directory_enumeration.cpp
+)
+target_link_libraries(files-fs-foundation PUBLIC Qt6::Core)
+target_include_directories(files-fs-foundation PUBLIC src/fs)
+files_enable_warnings(files-fs-foundation)
+
 add_executable(files-linux-prototype
     src/main.cpp
 )
@@ -50,6 +62,15 @@ if(BUILD_TESTING)
     add_executable(deterministic-order-test tests/deterministic_order_test.cpp)
     files_enable_warnings(deterministic-order-test)
     add_test(NAME deterministic-order COMMAND deterministic-order-test)
+
+    # Filesystem foundation (Module 4, slice 1). Fixture-only: every fixture
+    # lives in a QTemporaryDir created and removed per test. Skip-with-note is
+    # implemented inside the test for the cases that need a non-root user.
+    add_executable(fs-foundation-test tests/fs_foundation_test.cpp)
+    target_link_libraries(fs-foundation-test PRIVATE files-fs-foundation)
+    target_include_directories(fs-foundation-test PRIVATE tests)
+    files_enable_warnings(fs-foundation-test)
+    add_test(NAME fs-foundation COMMAND fs-foundation-test)
 
     add_executable(name-comparison-test tests/name_comparison_test.cpp)
     target_link_libraries(name-comparison-test PRIVATE files-name-sort-core)

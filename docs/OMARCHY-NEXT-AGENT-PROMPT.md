@@ -24,28 +24,34 @@ remain untouched.
    surface (§8), Windows assumptions that must not carry over (§9).
 4. `docs/OMARCHY-ARCHITECTURE-DECISION.md` — stack decision, layering (§4),
    desktop-integration fallbacks (§5).
-5. `docs/OMARCHY-SORT-PARITY-SLICE.md` — the most recent slice: recorded
-   decisions, B1–B10 results, verification matrix. This is your step-0 review
-   target.
-6. `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification
+5. `docs/OMARCHY-FS-FOUNDATION-SLICE.md` — the most recent slice: Module 4
+   slice 1 (paths, metadata, enumeration), its decisions D-1..D-6, B1–B7
+   results, and — in §0 — the completed step-0 review of the sort-parity slice.
+6. `docs/OMARCHY-SORT-PARITY-SLICE.md` — Module 3 sort parity: decisions,
+   B1–B10 results, verification matrix.
+7. `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification
    environment" — the toolchain recipe.
-7. `linux/README.md` — prototype scope, safety boundary, current status.
+8. `linux/README.md` — prototype scope, safety boundary, current status.
 
 Trust the branch note in your session message for the current branch name and
 status; do all work on that branch only (commit to it, push only it).
 
-## Current status (as of 2026-12-08, commit `fa74f1f` pushed)
+## Current status (as of 2026-12-08, `main` @ `a32ab1e`)
 
 - **Done:** Module 1 (baseline inventory), Module 2 (architecture decision).
-- **Nearly done:** Module 3 core behavior — name ordering (name-sort slice)
-  and Size/Date modified ordering plus reference item classification
-  (sort-parity slice). Documented gaps, deliberately deferred: the Type
-  column (needs the archives/classification work) and `SortOptions` user
-  toggles (needs the settings module). Do not reopen them in your slice.
+- **Nearly done:** Module 3 core behavior — name ordering, Size/Date modified
+  ordering, and reference item classification. Documented gaps, deliberately
+  deferred: the Type column (needs the archives/classification work) and
+  `SortOptions` user toggles (needs the settings module). Do not reopen them.
+- **In progress:** Module 4 — **slice 1 done**: `linux/src/fs/` (Linux path
+  semantics, entry metadata, directory enumeration with structured errors),
+  tested headlessly, **not wired into the shell**. Decisions, results, and the
+  step-0 review of the sort-parity slice are in
+  `docs/OMARCHY-FS-FOUNDATION-SLICE.md`.
 - **Started:** Module 7 — shell slice only (`linux/src/main.cpp`: tabs,
-  omnibar, pinned sidebar, Details view with sorting, multi-select, F2
-  rename, trash, basic keyboard nav).
-- **Not started:** Modules 4, 5, 6, 8.
+  omnibar, pinned sidebar, Details view with sorting, multi-select, F2 rename,
+  trash, basic keyboard nav). It still uses `QFileSystemModel`.
+- **Not started:** Modules 5, 6, 8; Module 4 slices 2+.
 - **Deferred by user instruction:** all desktop/Wayland/Omarchy verification
   until after the full migration. Every UI claim stays unverified until then;
   say so. Never present a partial migration as feature-complete.
@@ -69,6 +75,12 @@ status; do all work on that branch only (commit to it, push only it).
 - Report unverified items honestly. `/tmp` does not persist between sessions:
   rebuild the toolchain and re-run checks; never cite earlier numbers for
   new code.
+- The filesystem foundation's rules are load-bearing now (see `AGENTS.md`):
+  `/`-only separators, case-sensitive paths, broken symlinks listed, hidden
+  entries reported not filtered, unreadable directory = error (never an empty
+  list), per-entry failures never abort a listing, `access(2)` for "will this
+  work for this process" and `lstat` mode bits for "what are this item's
+  permissions". Do not quietly restyle them.
 
 ## Environment (must be rebuilt every session)
 
@@ -88,111 +100,95 @@ cmake --build /tmp/proto-build -j2
 ctest --test-dir /tmp/proto-build --output-on-failure
 ```
 
-Expected baseline: **4/5 green** — `name-comparison` aborts under `-no-icu`
+Expected baseline: **5/6 green** — `name-comparison` aborts under `-no-icu`
 (`Case insensitive sorting unsupported in the posix collation
 implementation`). That is a documented environment limitation, not a
-regression. If your slice touches collation or ordering, re-check against
-ICU-enabled Qt using the PySide6-wheel recipe recorded in
-`docs/OMARCHY-SORT-PARITY-SLICE.md` §"Verification results" (all five test
-binaries passed under it last slice).
+regression. The other five (`deterministic-order`, `name-order-proxy`,
+`sort-parity`, `sort-parity-view`, `fs-foundation`) pass. Re-check the
+ICU-enabled run as well, using the PySide6-wheel recipe recorded in
+`docs/OMARCHY-SORT-PARITY-SLICE.md` §"Verification results" plus the
+`-Wl,--allow-shlib-undefined` note needed to link the wheel's shared Qt
+against stub `libEGL`/`libGL`/`libxkbcommon`/`libdbus-1` (all six binaries
+passed under it last session).
 
 ## Step 0 — review gate (do this first, before any new work)
 
-The plan gates Module 4 (or any new presentation slice) on review of the
-sort-parity slice:
+The sort-parity review gate was completed last session and is recorded in
+`docs/OMARCHY-FS-FOUNDATION-SLICE.md` §0. Before new work, still do the cheap
+version of it:
 
-1. Rebuild the environment and run the full verification above. Confirm
-   zero warnings and the expected ctest results.
-2. Read `docs/OMARCHY-SORT-PARITY-SLICE.md` end to end and check every
-   B1–B10 evidence claim against the actual code
-   (`git show fa74f1f`, or `git diff fff2483..HEAD -- linux/ docs/`).
-3. Re-run the slice's tests, including the offscreen widget e2e.
+1. Rebuild the environment and run the full verification below. Confirm zero
+   warnings and the expected ctest results.
+2. Re-run `docs/OMARCHY-FS-FOUNDATION-SLICE.md` §5 against the current code —
+   in particular that `main.cpp` is still untouched, that `fs-foundation` is
+   CTest-registered and headless, and that every §7 "not verified" item is still
+   honestly unverified.
+3. If you find real defects, fix them and record the fix before proceeding.
 
-Report the review results (exact commands, outcomes, findings) at the start
-of your completion report. If you find real defects, fix them before
-proceeding.
+## Your bounded task — Module 4, slice 2: safe file operations
 
-## Your bounded task — Module 4, slice 1: filesystem foundation (paths, metadata, enumeration)
-
-Module 4 is the right next target because it is fixture-testable headlessly;
-presentation slices are blocked in this environment (their parity gate needs
-the Windows reference screenshot capture, which no sandbox has). This slice
-closes the path/separators portion of Module 3's Windows-assumption audit
-along the way (baseline inventory §9).
+Build the write side of the filesystem foundation on top of slice 1, still
+without presentation wiring and still with fixture-only tests.
 
 ### In scope
 
-- A filesystem foundation layer (suggest `linux/src/fs/`, following the
-  layering in `OMARCHY-ARCHITECTURE-DECISION.md` §4) providing:
-  - **Linux path semantics:** join/parent/basename, normalization, no drive
-    roots or `\\` separators, case-sensitivity rules documented against the
-    reference's Windows path assumptions; an explicit statement of which
-    reference path rules do not apply on Linux and why.
-  - **Entry metadata** from `stat`/`lstat` (Qt `QFileInfo` or
-    `std::filesystem` — pick one, record the rationale): name, path, type
-    (file/directory/symlink with link-target classification consistent with
-    `linux/src/core/item_classification.h`: symlink-to-dir is a directory),
-    raw size in bytes, mtime, read/execute permission flags, hidden flag
-    (dotfile), and per-entry error state (stat failed, unreadable).
-  - **Enumeration** of a directory returning entries plus a structured
-    error: a directory that cannot be read (e.g. `chmod 000`) must produce
-    an error result, not a crash and not a silent empty list, and must not
-    prevent other operations from working (recovery). Broken symlinks:
-    decide and document whether the layer exposes them (the reference's
-    Windows enumerator and Qt's `QFileSystemModel` disagree here — record
-    the choice and its UI impact).
-  - Hidden-file *reporting* only; filtering is presentation (no settings).
-- Consult `src/Files.App/Utils/Storage/Enumerators/Win32StorageEnumerator.cs`
-  and the listed-item fields for the reference semantics you are mapping;
-  document every Linux difference in the slice doc.
+- A new `linux/src/fs/file_operations.{h,cpp}` (extend the existing
+  `files-fs-foundation` target) providing, for temporary fixtures only:
+  - **Copy** (file → file, file → directory, directory → directory recursively)
+    with explicit overwrite/conflict policy: never silently overwrite; report a
+    typed conflict and let the caller choose.
+  - **Move/rename** within and across directories, including the case where the
+    source and destination are on the same filesystem (rename(2)) and where a
+    copy+unlink fallback is needed (EXDEV). Report which path was taken.
+  - **Delete**: recursive directory removal, and **trash** via Qt's freedesktop
+    implementation (`QFile::moveToTrash`) with the project's standing rule —
+    if trash is unavailable, report failure and **never** fall back to permanent
+    deletion. Permanent delete, if provided at all, must be a separate explicit
+    function, never a fallback.
+  - **Cancellation**: an operation must be cancellable between items and must
+    leave the tree in a described state (partial copy removed or reported).
+  - **Structured errors** matching slice 1's taxonomy: a per-item failure never
+    aborts a batch, and the result says exactly which items succeeded, which
+    failed, and why (errno-derived kind, not a bool).
+  - **Containment guard**: refuse any operation whose source or destination
+    resolves outside a caller-supplied root (`isCanonicalPathInside`), so a
+    future wiring cannot be tricked by a symlink.
 
 ### Out of scope (do not start)
 
-- Any write operations (copy/move/delete/trash/rename) — slice 2.
-- File watching, mounts/network filesystems — later slices.
-- Thumbnails, MIME, previews, archives, settings, Type/`SortOptions`.
-- Any UI redesign or new columns; no `src/` changes; no settings UI.
-- Replacing `QFileSystemModel` in the shell — wiring the layer into the
-  presentation is a later slice; the prototype keeps using it for now.
+- Any UI or wiring into `main.cpp`; any settings; file watching; mounts/network
+  filesystems; thumbnails/MIME/previews/archives; progress dialogs; the
+  174-action system; `src/` changes.
+- No real user files: every test fixture stays a `QTemporaryDir`.
 
-### Acceptance criteria (fill results into your slice doc)
+### Acceptance criteria (fill results into a new slice doc)
 
-- B1. Path semantics tested: joining, parent/basename, normalization, and
-  documented Linux-vs-Windows differences (case sensitivity, separators,
-  no drive roots/ADS/`.lnk`).
-- B2. Metadata tested for regular files, directories, symlinks (to file,
-  to directory, broken), with raw byte sizes and mtimes; symlink grouping
-  consistent with `item_classification.h`.
-- B3. Enumeration tested on a disposable `QTemporaryDir` fixture tree:
-  nested directories, hidden dotfiles, unicode/space names, empty
-  directories, non-existent path, path-that-is-a-file, and an unreadable
-  directory (`chmod 000`, skip-with-note if running as root) — each yields
-  the documented result and never a crash.
-- B4. Error/recovery: per-entry failures (stat races, permission denied)
-  are reported per entry; one bad entry or directory never aborts an
-  otherwise valid listing.
-- B5. Tests are CTest-registered, headless, fixture-only; build is
-  warning-free; full ctest stays green (with the `-no-icu` attribution if
-  applicable).
-- B6. The prototype still builds and its existing tests pass unchanged
-  (no wiring required this slice).
-- B7. Reference mapping and all Linux differences are documented; anything
-  not verified (real Omarchy filesystems, mounts, performance) is reported
-  as unverified, not claimed.
+- B1. Copy: file, directory tree, nested, into an existing directory, and
+  conflict behavior (existing destination) are each tested and produce the
+  documented result; no silent overwrite ever.
+- B2. Move/rename: within a directory, across directories, onto an existing
+  name, and (if the sandbox allows a second filesystem) the EXDEV fallback —
+  skip-with-note otherwise.
+- B3. Delete/trash: recursive delete of a fixture tree; trash reports failure
+  without deleting; permanent delete is only reachable through its own explicit
+  entry point.
+- B4. Cancellation and partial-failure behavior are tested and described.
+- B5. Containment guard rejects a destination or source that escapes the root,
+  including through a symlink.
+- B6. CTest-registered, headless, fixture-only; warning-free build; full ctest
+  green apart from the documented `-no-icu` abort, plus the ICU-enabled re-check.
+- B7. Prototype still builds and its tests pass unchanged; reference mapping for
+  copy/move/delete/trash (Windows `FileOperationsHelpers`, `Shell:RecycleBinFolder`)
+  is documented, with every Linux difference and every unverified item stated.
 
 ### Deliverables
 
-- New slice doc following the existing pattern (e.g.
-  `docs/OMARCHY-FS-FOUNDATION-SLICE.md`): reference behavior, decisions
-  recorded, B-checklist results, verification matrix — mirror the structure
-  of `docs/OMARCHY-SORT-PARITY-SLICE.md`.
-- Update `docs/OMARCHY-MIGRATION.md` (stage table + next task),
-  `linux/README.md`, and `AGENTS.md` pointers if behavior or rules changed.
-- Commit on your current branch with a descriptive message; push only that
-  branch.
-- Leave a precise next task when stopping (plan rule). Suggested follow-ups:
-  Module 4 slice 2 (safe file operations with fixture tests), then
-  watching/mounts, then presentation wiring.
+- New `docs/OMARCHY-FS-OPERATIONS-SLICE.md` mirroring
+  `docs/OMARCHY-FS-FOUNDATION-SLICE.md` (reference behavior, decisions, B
+  results, verification matrix, not-verified list).
+- Update `docs/OMARCHY-MIGRATION.md`, `linux/README.md`, `AGENTS.md` pointers,
+  and this file's "Current status"/next task.
+- Commit on your current branch; push only that branch.
 
 Do not start Module 5, 6, or a presentation slice inside this task. Work
 small, report exactly what you ran and what passed, and state every

@@ -36,7 +36,7 @@ The first task is the baseline inventory. Do not skip directly to app-shell impl
 | 1. Baseline inventory | Done (documentation only) | `docs/OMARCHY-BASELINE-INVENTORY.md` |
 | 2. Architecture decision | Done — **C++17 + Qt6 Widgets, Omarchy only** | `docs/OMARCHY-ARCHITECTURE-DECISION.md` |
 | 3. Core behavior | In progress — name ordering **and** non-name sort parity (Size/Date keys, name tie-break, classification) done; Type column and `SortOptions` remain as documented gaps; the path/separators/culture audit continues with the filesystem foundation (M4) | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
-| 4. Filesystem foundation | Not started | — |
+| 4. Filesystem foundation | In progress — slice 1 done: Linux path semantics, entry metadata, enumeration with structured errors (headless fixture tests). Writes/watching/mounts next; not yet wired into the shell | `docs/OMARCHY-FS-FOUNDATION-SLICE.md` |
 | 5. Settings and persistence | Not started | — |
 | 6. Desktop integrations | Not started | — |
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`) | `linux/README.md` |
@@ -47,16 +47,23 @@ pushed). Decisions, the B1–B10 checklist results, and the verification matrix
 (static `-no-icu` Qt plus an ICU-enabled re-check) are recorded in
 `docs/OMARCHY-SORT-PARITY-SLICE.md`.
 
-**Next bounded task:** step 0 — review that slice (rebuild, re-run the
-verification, check B1–B10 evidence against the diff; the plan gates Module 4
-on this review), then **Module 4, slice 1 — filesystem foundation: Linux path
-semantics, entry metadata, and enumeration with failure handling**. The full
-task specification, environment recipe, and acceptance criteria are in
-`docs/OMARCHY-NEXT-AGENT-PROMPT.md` (the handoff prompt for the next agent).
-Module 4 was chosen over a presentation slice because it is fixture-testable
-headlessly, while presentation parity gates need the Windows reference
-capture that no sandbox has. Do not start Module 5, 6, or a presentation
-slice before the review is reported.
+**Module 4, slice 1 is implemented** (filesystem foundation: Linux path
+semantics, entry metadata from `lstat()`/`stat()`, non-recursive enumeration
+with structured directory and per-entry errors). Its design decisions, B1–B7
+results, and verification matrix are in `docs/OMARCHY-FS-FOUNDATION-SLICE.md`,
+whose §0 also records the **step-0 review of the sort-parity slice** that gated
+this work (rebuilt environment, clean build with zero warnings, 4/5 baseline
+minus the documented `-no-icu` abort, all six binaries green under ICU-enabled
+Qt, B1–B10 claims checked against the code, no defects found).
+
+**Next bounded task: Module 4, slice 2 — safe file operations with fixture
+tests** (copy, move, rename, delete/trash, conflict handling, cancellation,
+permission and error recovery), built on the slice-1 layer and still without
+presentation wiring; then watching and mounts, then the presentation-wiring
+slice. The handoff specification is in `docs/OMARCHY-NEXT-AGENT-PROMPT.md`.
+Do not start Module 5, 6, or a presentation slice inside that task;
+presentation parity gates still need the Windows reference capture that no
+sandbox has.
 
 Cross-cutting debt that must be paid before release, and should not be silently
 absorbed into an unrelated module:
@@ -64,8 +71,10 @@ absorbed into an unrelated module:
 - **Desktop/Wayland verification is deferred by user instruction** until after the
   full migration. Every UI claim is unverified until then; say so.
 - The prototype fixture is a disposable temporary directory. It cannot browse a real
-  filesystem, so anything depending on real user files, permissions, or mounts stays
-  unverified until the filesystem module.
+  filesystem. The filesystem foundation layer now exists and is fixture-tested, but it
+  is **not wired into the shell**, so anything depending on real user files, real
+  mounts, or Omarchy filesystems (btrfs/xfs birth time, `noexec`/`nosuid`, ACLs, FUSE,
+  network paths) stays unverified.
 - Locale collation behavior on a real Omarchy install (ICU, glibc locales) is unmeasured.
 
 ## UI/UX parity gate

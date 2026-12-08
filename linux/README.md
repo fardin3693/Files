@@ -63,3 +63,17 @@ Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/sugge
 - Code and build configuration: **not compiled here** — sandbox has no CMake, Qt6 headers/libraries, `pkg-config`, Hyprland, or Wayland session.
 - Tests: none run (no Qt toolchain; no personal files accessed).
 - Desktop parity: unverified until Omarchy/Wayland test after the full migration.
+
+## Module 3 name-sort core (not yet connected)
+
+A reference-derived name comparison and deterministic cycle-resolving batch
+ordering are under `src/core/`. The existing Details view still uses Qt's
+built-in name sort: connecting a batch ranking safely to the asynchronous
+filesystem model requires separate integration work. See
+`docs/OMARCHY-NAME-SORT-SLICE.md` for the acceptance checklist, decisions,
+limitations, and verification status. To run the focused tests on a machine
+with the Qt6/CMake toolchain, build as above and run:
+
+```bash
+ctest --test-dir linux/build --output-on-failure
+```

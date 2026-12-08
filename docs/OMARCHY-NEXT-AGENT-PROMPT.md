@@ -24,8 +24,9 @@ committing, pushing your active branch, and opening/updating the PR.
 
 ## Read first (in this order)
 
-1. `AGENTS.md` — repository-wide standing rules and invariants. Non-negotiable,
-   and the only place that carries the current verification baselines.
+1. `AGENTS.md` — authoritative repository-wide rules, safety invariants, and
+   current verification baselines (the expected counts are repeated below for
+   this slice).
 2. `docs/OMARCHY-MIGRATION.md` — 8-module plan, parity gate, current stage, and
    the remaining-work table (the authoritative slice count).
 3. `docs/OMARCHY-FS-WIRING-SLICE.md` — Module 4 slice 4 implementation

@@ -240,17 +240,21 @@ Notes that cost time to rediscover:
   `docs/OMARCHY-SORT-PARITY-SLICE.md` rather than left as a footnote here.
 - The reference applies a natural name tie-break to **every non-name column**
   (`ThenBy(OrderByNameFunc, naturalStringComparer)`), and groups directories first
-  for those columns as well. The prototype's Size/Type/Date columns still use
-  `QFileSystemModel::sort()` with no tie-break. That is the next slice.
+  for those columns as well. The prototype's Size/Type/Date columns still used
+  `QFileSystemModel::sort()` with no tie-break. That work landed in the
+  **sort-parity slice** (`docs/OMARCHY-SORT-PARITY-SLICE.md`): Size and Date modified
+  now rank through the same batch core with byte/timestamp keys and the natural name
+  tie-break; Type deliberately stays on `QFileSystemModel::sort()` as a documented
+  gap.
 - The `-no-icu` collation gap means a Qt build without ICU cannot honor the
   case-insensitive decision. Arch's `qt6-base` links ICU, so this is expected to
   be a sandbox-only limitation, but it was not confirmed on Omarchy.
 
-Next bounded task: **Module 3 (continued) — sort parity for the non-name columns
-and item classification**, specified in `docs/OMARCHY-SORT-PARITY-SLICE.md`. It
-covers the Size and Date modified sort keys, the reference's name tie-break for
-non-name columns, and the `PrioritizeFilesOrFolders` classification predicate
-that the current `isDir()` grouping approximates.
+The next bounded task — **Module 3 (continued) — sort parity for the non-name
+columns and item classification** (`docs/OMARCHY-SORT-PARITY-SLICE.md`) — has been
+implemented; that document now carries the recorded decisions, the B1–B10 checklist
+results, and the verification matrix (including the ICU re-check). Its remaining
+gaps (Type semantics, `SortOptions`, Windows-only classifications) are listed there.
 
 Deferred to the post-migration Omarchy bundle (not a code task): build with the
 distro Qt, launch on Hyprland/Wayland, exercise F2, Delete, Alt+Up and the four

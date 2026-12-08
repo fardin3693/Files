@@ -35,16 +35,28 @@ The first task is the baseline inventory. Do not skip directly to app-shell impl
 |---|---|---|
 | 1. Baseline inventory | Done (documentation only) | `docs/OMARCHY-BASELINE-INVENTORY.md` |
 | 2. Architecture decision | Done — **C++17 + Qt6 Widgets, Omarchy only** | `docs/OMARCHY-ARCHITECTURE-DECISION.md` |
-| 3. Core behavior | In progress — name ordering done; remaining sort modes open | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
+| 3. Core behavior | In progress — name ordering **and** non-name sort parity (Size/Date keys, name tie-break, classification) done; Type column and `SortOptions` remain as documented gaps; the path/separators/culture audit continues with the filesystem foundation (M4) | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
 | 4. Filesystem foundation | Not started | — |
 | 5. Settings and persistence | Not started | — |
 | 6. Desktop integrations | Not started | — |
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
-**Next task: Module 3 continuation — sort parity for the non-name columns and reference
-item classification.** Defined in `docs/OMARCHY-SORT-PARITY-SLICE.md`. Do not start
-Module 4 or a new presentation module before that slice is reviewed.
+**Module 3 continuation (sort parity) is implemented** (commit `fa74f1f`,
+pushed). Decisions, the B1–B10 checklist results, and the verification matrix
+(static `-no-icu` Qt plus an ICU-enabled re-check) are recorded in
+`docs/OMARCHY-SORT-PARITY-SLICE.md`.
+
+**Next bounded task:** step 0 — review that slice (rebuild, re-run the
+verification, check B1–B10 evidence against the diff; the plan gates Module 4
+on this review), then **Module 4, slice 1 — filesystem foundation: Linux path
+semantics, entry metadata, and enumeration with failure handling**. The full
+task specification, environment recipe, and acceptance criteria are in
+`docs/OMARCHY-NEXT-AGENT-PROMPT.md` (the handoff prompt for the next agent).
+Module 4 was chosen over a presentation slice because it is fixture-testable
+headlessly, while presentation parity gates need the Windows reference
+capture that no sandbox has. Do not start Module 5, 6, or a presentation
+slice before the review is reported.
 
 Cross-cutting debt that must be paid before release, and should not be silently
 absorbed into an unrelated module:

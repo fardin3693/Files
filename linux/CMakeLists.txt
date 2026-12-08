@@ -13,25 +13,33 @@ set(CMAKE_AUTOMOC ON)
 # is unavailable at runtime, the app reports failure and never deletes instead.
 find_package(Qt6 6.3 REQUIRED COMPONENTS Widgets)
 
-# Name ordering core. It depends on Qt Core only and is shared by the prototype
-# and the focused tests, so the view and the tests exercise the same code.
+# Every target builds with the full warning set; the acceptance bar for this
+# project is "configures and builds with -Wall -Wextra -Wpedantic and no
+# warnings".
+function(files_enable_warnings target)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+# Name/Size/Date ordering core. It depends on Qt Core (and QtGui for
+# QFileSystemModel in the tests) and is shared by the prototype and the
+# focused tests, so the view and the tests exercise the same code.
 add_library(files-name-sort-core STATIC
     src/core/name_comparison.cpp
     src/core/name_order_proxy_model.cpp
+    # item_classification.h (the reference grouping predicate) is header-only.
 )
 target_link_libraries(files-name-sort-core PUBLIC Qt6::Core)
 target_include_directories(files-name-sort-core PUBLIC src/core)
+files_enable_warnings(files-name-sort-core)
 
 add_executable(files-linux-prototype
     src/main.cpp
 )
 
 target_link_libraries(files-linux-prototype PRIVATE Qt6::Widgets files-name-sort-core)
-
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(files-linux-prototype PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(files-name-sort-core PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+files_enable_warnings(files-linux-prototype)
 
 # Leave QT_QPA_PLATFORM unset by default so Qt selects the active session.
 # The README's test command explicitly selects Wayland to verify native use.
@@ -40,10 +48,12 @@ include(CTest)
 if(BUILD_TESTING)
     # Pure standard-library test: needs no Qt at all.
     add_executable(deterministic-order-test tests/deterministic_order_test.cpp)
+    files_enable_warnings(deterministic-order-test)
     add_test(NAME deterministic-order COMMAND deterministic-order-test)
 
     add_executable(name-comparison-test tests/name_comparison_test.cpp)
     target_link_libraries(name-comparison-test PRIVATE files-name-sort-core)
+    files_enable_warnings(name-comparison-test)
     add_test(NAME name-comparison COMMAND name-comparison-test)
 
     # Batch-rank proxy behavior: ordering, async updates, and index mapping.
@@ -52,5 +62,52 @@ if(BUILD_TESTING)
     add_executable(name-order-proxy-test tests/name_order_proxy_test.cpp)
     target_link_libraries(name-order-proxy-test PRIVATE files-name-sort-core)
     target_include_directories(name-order-proxy-test PRIVATE tests)
+    files_enable_warnings(name-order-proxy-test)
     add_test(NAME name-order-proxy COMMAND name-order-proxy-test)
+
+    # Sort parity for the non-name columns plus the classification predicate.
+    # QCoreApplication + in-memory models, with one real QFileSystemModel on
+    # a disposable QTemporaryDir (QFileSystemModel lives in QtGui; no display
+    # is needed for these paths).
+    add_executable(sort-parity-test tests/sort_parity_test.cpp)
+    target_link_libraries(sort-parity-test PRIVATE files-name-sort-core Qt6::Gui)
+    target_include_directories(sort-parity-test PRIVATE tests)
+    files_enable_warnings(sort-parity-test)
+    add_test(NAME sort-parity COMMAND sort-parity-test)
+
+    # Widget-level end-to-end: QFileSystemModel + proxy + QTableView driven
+    # through the header, headless on the offscreen platform with a
+    # disposable temporary tree.
+    add_executable(sort-parity-view-test
+        tests/sort_parity_view_test.cpp
+        tests/offscreen_platform_plugin.cpp
+    )
+    target_link_libraries(sort-parity-view-test PRIVATE files-name-sort-core Qt6::Widgets)
+    target_include_directories(sort-parity-view-test PRIVATE tests)
+    files_enable_warnings(sort-parity-view-test)
+    add_test(NAME sort-parity-view COMMAND sort-parity-view-test)
+    set_tests_properties(sort-parity-view PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # A statically built Qt resolves platform plugins at build time; link the
+    # offscreen plugin explicitly when the Qt we found is static (recipe in
+    # docs/OMARCHY-NAME-SORT-SLICE.md). Shared Qt loads it at runtime and the
+    # helper translation unit compiles to nothing.
+    get_target_property(_files_qt_core_location Qt6::Core IMPORTED_LOCATION_RELEASE)
+    if(NOT _files_qt_core_location)
+        get_target_property(_files_qt_core_location Qt6::Core IMPORTED_LOCATION)
+    endif()
+    if(_files_qt_core_location MATCHES "\\.a$")
+        get_filename_component(_files_qt_prefix "${_files_qt_core_location}" DIRECTORY)
+        get_filename_component(_files_qt_prefix "${_files_qt_prefix}" DIRECTORY)
+        find_library(FILES_QT_OFFSCREEN_PLUGIN qoffscreen
+            HINTS "${_files_qt_prefix}/plugins/platforms"
+            NO_DEFAULT_PATH)
+        if(FILES_QT_OFFSCREEN_PLUGIN)
+            target_compile_definitions(sort-parity-view-test PRIVATE FILES_STATIC_QT_OFFSCREEN=1)
+            target_link_libraries(sort-parity-view-test PRIVATE ${FILES_QT_OFFSCREEN_PLUGIN})
+        else()
+            message(WARNING "Static Qt found but libqoffscreen was not; "
+                            "sort-parity-view-test may fail to start headlessly")
+        endif()
+    endif()
 endif()

@@ -215,4 +215,9 @@ The narrow prototype in §7 is scaffolded under `linux/` and now compiles and ru
 - Tests: at the time of this decision none could run (no Qt/CMake toolchain). They now run headlessly after a local Qt build — see `docs/OMARCHY-NAME-SORT-SLICE.md`. Omarchy tests are intentionally deferred. No personal files were accessed.
 - UI/UX parity: only a narrow scaffold exists; full parity is not yet applicable or claimed.
 - Known prototype differences/limits: fixture-only navigation; only three Details columns plus sort; no full toolbar, path history, XDG bookmarks, theme parity, settings, or action system; safe temporary fixture instead of the home directory.
-- Next modular task: **Module 3 (continued) — sort parity for non-name columns and item classification**, defined in `docs/OMARCHY-SORT-PARITY-SLICE.md`. The Name column slice is complete and recorded in `docs/OMARCHY-NAME-SORT-SLICE.md`. Keep prototype acceptance open and test it on Omarchy after the full migration as requested.
+- Next modular task: the name-sort slice and the sort-parity slice are both complete
+  (`docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md`, sort parity
+  committed as `fa74f1f`). Next: review the sort-parity slice, then **Module 4, slice 1
+  — filesystem foundation**, specified in `docs/OMARCHY-NEXT-AGENT-PROMPT.md`. Keep
+  prototype acceptance open and test it on Omarchy after the full migration as
+  requested.

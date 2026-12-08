@@ -673,6 +673,13 @@ void testCanonicalHelpers()
     check(!isDirectoryPath(filePath), "isDirectoryPath: a file");
     check(existsFollow(filePath) && existsNoFollow(filePath), "exists: a plain file");
     check(!existsFollow(temp.filePath(QStringLiteral("absent"))), "exists: an absent path");
+    check(!existsNoFollow(temp.filePath(QStringLiteral("absent"))),
+          "existsNoFollow: an absent path");
+    const QString brokenLink = temp.filePath(QStringLiteral("dangling-for-exists"));
+    check(::symlink("no-such-target", QFile::encodeName(brokenLink).constData()) == 0,
+          "canonical: broken symlink created");
+    check(!existsFollow(brokenLink), "existsFollow: false on a broken symlink");
+    check(existsNoFollow(brokenLink), "existsNoFollow: true on a broken symlink (lstat)");
 }
 
 } // namespace

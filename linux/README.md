@@ -60,7 +60,7 @@ pacman -Q qt6-base qt6-wayland cmake
 
 Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, full 174-action system, status selection counts, archives, tags, git, previews, properties, settings migration, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets.
 
-## Filesystem foundation (Module 4, slice 1)
+## Filesystem foundation (Module 4, slices 1–2)
 
 `src/fs/` is a Qt Core–only static library (`files-fs-foundation`) that the shell
 does **not** use yet:
@@ -77,31 +77,52 @@ does **not** use yet:
   reference's folder `FileSizeBytes`; a symlink keeps its own `lstat` size),
   mtime/atime/birth time, the nine permission bits, the dotfile hidden flag, and
   a per-entry error state. Broken symlinks are **listed** with a `Broken` state,
-  unlike `QFileSystemModel`, which hides them.
+  unlike `QFileSystemModel`, which hides them. `existsNoFollow()` uses raw
+  `lstat(2)` (not `QFileInfo::exists(path)`, which follows symlinks in Qt 6).
 - `directory_enumeration.{h,cpp}` — non-recursive `listDirectory()` returning
   entries plus a structured `DirectoryError`. An unreadable or absent directory
   is an error result, never an empty list; a failing entry never aborts the
   listing. Hidden entries are reported, never filtered (filtering is
   presentation, and the reference's `ShowDotFiles` defaults to true anyway).
+- `file_operations.{h,cpp}` — safe copy, move/rename, trash, and permanent
+  delete:
+  - Explicit `ConflictPolicy` (`Fail`, `Skip`, `Overwrite`, `Rename` via
+    `"stem (2).ext"`); `Fail` is default so silent overwrites cannot occur, and
+    `Overwrite` stages regular-file replacements in a sibling temp file before
+    atomic `rename(2)`.
+  - Move/rename uses `renameat2(..., RENAME_NOREPLACE)` / `rename(2)` on the
+    same mount (`MoveMethod::AtomicRename`) and a copy-then-delete fallback on
+    `EXDEV` (`MoveMethod::CopyAndDelete`) that never removes the source unless
+    the entire destination copy succeeded.
+  - Separate `trashItems()` and `deleteItemsPermanently()` entry points;
+    `trashItems()` pre-validates freedesktop Trash (avoiding Qt 6.5's empty-`QDir`
+    `cwd` fallback bug) and **never** falls back to permanent deletion.
+  - Cooperative cancellation + partial-cleanup state reporting (`completedPaths`,
+    `createdDirectories`, `partialPath`, `PartialCleanupState`), plus
+    symlink-aware containment checks against `sandboxRoot`.
 
-Tests: `fs-foundation` (CTest, headless `QCoreApplication`, every fixture a
-`QTemporaryDir`; one documented skip where the sandbox forbids `chown`).
-`docs/OMARCHY-FS-FOUNDATION-SLICE.md` records the reference mapping, decisions
-D-1..D-6, B1–B7 results, the verification matrix, and what remains unverified.
-**Wiring this layer into `main.cpp` is a later slice**, so the shell's behavior —
-including how it treats broken symlinks — is unchanged.
+Tests: `fs-foundation` and `fs-operations` (CTest, headless `QCoreApplication`,
+every fixture a disposable `QTemporaryDir`; one documented skip in
+`fs-foundation` where the sandbox forbids `chown`, and real cross-mount `EXDEV`
+coverage in `fs-operations` using `/dev/shm` tmpfs vs `/tmp` ext4).
+`docs/OMARCHY-FS-FOUNDATION-SLICE.md` and `docs/OMARCHY-FS-OPERATIONS-SLICE.md`
+record the reference mappings, decisions, B1–B7 results, verification matrices,
+and what remains unverified. **Wiring this layer into `main.cpp` is a later
+slice**, so the shell's behavior — including how it treats broken symlinks — is
+unchanged.
 
 ## Current verification status
 
-- Build: **the prototype and all six test executables compile with no warnings**
+- Build: **the prototype and all seven test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against a Qt 6.5.3 built from the pinned `qtbase`
   tag inside the sandbox. The sandbox's own package set has no CMake or Qt6, so
   that build used a locally compiled Qt, not the distro package.
-- Tests: five of the six CTest targets pass with that build (`deterministic-order`,
-  `name-order-proxy`, `sort-parity`, `sort-parity-view`, `fs-foundation`).
+- Tests: six of the seven CTest targets pass with that build (`deterministic-order`,
+  `name-order-proxy`, `sort-parity`, `sort-parity-view`, `fs-foundation`,
+  `fs-operations`).
   `name-comparison` aborts there only because the sandbox Qt was configured
   without ICU, which disables case-insensitive collation ("Case insensitive
-  sorting unsupported in the posix collation implementation"). All six pass when
+  sorting unsupported in the posix collation implementation"). All seven pass when
   re-linked against an ICU-enabled Qt 6.5.3 runtime (`PySide6-Essentials==6.5.3`
   wheel; recipe in `docs/OMARCHY-NAME-SORT-SLICE.md`).
 - Runtime: the Details view code paths were exercised headlessly

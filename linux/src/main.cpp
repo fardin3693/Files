@@ -38,7 +38,12 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include "core/name_order_proxy_model.h"
+
 namespace {
+
+// Name sorting goes through the reference-derived batch ordering instead of
+// Qt's own comparator; other columns keep Qt's file-system-model sorting.
 
 bool createTemporaryFixture(const QString &rootPath, QString *error)
 {
@@ -154,9 +159,21 @@ public:
         layout->setContentsMargins(0, 0, 0, 0);
 
         m_model = new SafeFileSystemModel(m_sandboxRoot, this);
+        m_proxy = new files::core::NameOrderProxyModel(this);
+        m_proxy->setNameProviders(
+            [this](const QModelIndex &index) { return m_model->fileName(index); },
+            [this](const QModelIndex &index) { return m_model->isDir(index); });
+        m_proxy->setSourceModel(m_model);
+
+        // QFileSystemModel's rename keeps the node where it is, emits only
+        // fileRenamed, and its own sort() returns early when the column and
+        // order are unchanged, so the view must trigger the re-rank itself.
+        connect(m_model, &QFileSystemModel::fileRenamed, m_proxy,
+                &files::core::NameOrderProxyModel::handleNamesChanged);
+
         m_view = new QTableView(this);
         m_view->setAccessibleName(tr("Folder contents"));
-        m_view->setModel(m_model);
+        m_view->setModel(m_proxy);
         m_view->setSortingEnabled(true);
         m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
         m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -199,7 +216,8 @@ public:
 
     QString currentPath() const
     {
-        const QString path = m_model->filePath(m_view->rootIndex());
+        const QModelIndex rootIndex = m_view->rootIndex();
+        const QString path = rootIndex.isValid() ? m_model->filePath(toSource(rootIndex)) : QString();
         return path.isEmpty() ? m_sandboxRoot : path;
     }
 
@@ -217,8 +235,9 @@ public:
             return false;
         }
 
-        const QModelIndex rootIndex = m_model->setRootPath(canonicalPath);
-        m_view->setRootIndex(rootIndex);
+        const QModelIndex sourceRoot = m_model->setRootPath(canonicalPath);
+        // The view always speaks proxy indexes, including for its root item.
+        m_view->setRootIndex(toProxy(sourceRoot));
         emit navigated(canonicalPath);
         return true;
     }
@@ -227,8 +246,9 @@ signals:
     void navigated(const QString &path);
 
 private:
-    void activate(const QModelIndex &index)
+    void activate(const QModelIndex &proxyIndex)
     {
+        const QModelIndex index = toSource(proxyIndex);
         if (m_model->isDir(index)) {
             navigateTo(m_model->filePath(index));
             return;
@@ -243,7 +263,9 @@ private:
             return;
 
         const QModelIndex nameIndex = current.siblingAtColumn(0);
-        if (!m_model->armRename(nameIndex)) {
+        // armRename and edit both take indexes from the view's model, so the
+        // model checks the name it will actually write to.
+        if (!m_model->armRename(toSource(nameIndex))) {
             QMessageBox::warning(this, tr("Rename unavailable"),
                                  tr("Only items in the temporary test fixture can be renamed."));
             return;
@@ -266,7 +288,8 @@ private:
             return;
 
         QStringList failures;
-        for (const QModelIndex &index : rows) {
+        for (const QModelIndex &proxyIndex : rows) {
+            const QModelIndex index = toSource(proxyIndex);
             const QString path = m_model->filePath(index);
             QString pathInTrash;
             if (!m_model->isWithinSandbox(path) || !QFile::moveToTrash(path, &pathInTrash))
@@ -297,8 +320,22 @@ signals:
     void temporaryMessage(const QString &message);
 
 private:
+    // Every view-facing index is a proxy index; every model call takes a source
+    // index. These two helpers are the only crossing points, so navigation,
+    // rename, and trash cannot accidentally use one where the other is needed.
+    QModelIndex toSource(const QModelIndex &proxyIndex) const
+    {
+        return m_proxy->mapToSource(proxyIndex);
+    }
+
+    QModelIndex toProxy(const QModelIndex &sourceIndex) const
+    {
+        return m_proxy->mapFromSource(sourceIndex);
+    }
+
     QString m_sandboxRoot;
     SafeFileSystemModel *m_model = nullptr;
+    files::core::NameOrderProxyModel *m_proxy = nullptr;
     QTableView *m_view = nullptr;
 };
 

@@ -1,6 +1,8 @@
 # Files — project instructions
 
-Files is a desktop file manager. The current reference application is a Windows/.NET WinUI 3 app in `src/`. The migration target is **Omarchy Linux**. This is a staged, modular migration—not a one-shot rewrite. Implementation language and GUI/runtime have not been selected.
+Files is a desktop file manager. The current reference application is a Windows/.NET WinUI 3 app in `src/`. The migration target is **Omarchy Linux**. This is a staged, modular migration—not a one-shot rewrite.
+
+**Decided (Module 2):** the Linux implementation is **C++17 + Qt6 Widgets**, targeting **Omarchy only** (Arch base, Hyprland/Wayland). Do not re-open the stack decision without the user asking. Other distros, desktops, and X11 are out of scope.
 
 ## Product constraint: preserve UI/UX
 
@@ -8,9 +10,14 @@ Treat the current app as the product specification. Preserve its screens, inform
 
 ## Start here
 
-- Read [`docs/OMARCHY-MIGRATION.md`](docs/OMARCHY-MIGRATION.md) for the modular plan, parity bar, and current first task.
+- Read [`docs/OMARCHY-MIGRATION.md`](docs/OMARCHY-MIGRATION.md) for the modular plan, parity bar, and current stage.
+- Read the module doc for the area you are touching before coding:
+  - [`docs/OMARCHY-BASELINE-INVENTORY.md`](docs/OMARCHY-BASELINE-INVENTORY.md) — Module 1 inventory of the reference app.
+  - [`docs/OMARCHY-ARCHITECTURE-DECISION.md`](docs/OMARCHY-ARCHITECTURE-DECISION.md) — Module 2 stack/scope decision and prototype plan.
+  - [`docs/OMARCHY-NAME-SORT-SLICE.md`](docs/OMARCHY-NAME-SORT-SLICE.md) — Module 3 name-sort core, Details-view integration, and its verification status.
+  - [`linux/README.md`](linux/README.md) — prototype scope, safety boundary, build/run, and current verification status.
 - The C# app in `src/` remains the behavioral and visual reference. Do not remove, move, or weaken it during migration.
-- Do not assume Rust or any other language/toolkit is the target; make that choice only after documenting the baseline and comparing options against UI fidelity and Linux requirements.
+- Keep the prototype runnable at all times: `linux/src/main.cpp` must stay a working shell slice. Do not leave it half-wired to a new model.
 
 ## Repository-wide rules
 
@@ -21,6 +28,18 @@ Treat the current app as the product specification. Preserve its screens, inform
 - File operations, path handling, settings migration, archives, previews, drag-and-drop, shell integration, and permissions are high-risk. Preserve edge cases and test destructive behavior safely.
 - Never discard unrelated work. Record why a dependency is needed, its license/source, maintenance, and build impact before adopting it.
 - Run focused checks for each module. Report exact commands, results, and any behavior that could not be verified.
+- The prototype sorts names through `files::core::NameOrderProxyModel` (batch ranks), **not** Qt's own comparator. The reference-derived `NameComparison` is not a strict weak ordering; never pass it to `std::sort`, `lessThan`, or any Qt sorting API. Add new name-ordering behavior inside the batch core and its proxy.
+- Keep everything view-facing on proxy indexes and every model call on source indexes, crossing only through `ShellPane::toSource()` / `toProxy()`. Getting this wrong silently renames, trashes, or navigates to the wrong item.
+- Test only against in-memory models or disposable temporary fixtures. Never point a test or a manual run at a real home directory.
+- When adding Qt-dependent tests, register them with CTest in `linux/CMakeLists.txt` and make them runnable headlessly (`QCoreApplication` + in-memory model, no display).
+
+## Environment notes (verified)
+
+- The sandbox has **no** Qt6, CMake, ICU headers, Hyprland, or Wayland session in its base image.
+- Core and CTest checks *can* still be run by building Qt from source: the pinned `qtbase` tag is downloadable from `codeload.github.com`, and CMake/Ninja can be installed into a Python venv from PyPI. A local `-static` Qt 6.5.3 build was used successfully for compile, CTest, and headless (`QT_QPA_PLATFORM=offscreen`) runs. See `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment" for the exact recipe before spending time rediscovering it.
+- A Qt build configured with `-no-icu` **cannot** honor case-insensitive collation and will fail collation-dependent tests. That is an environment limitation, not a code defect; state it as such and, when possible, re-check against an ICU-enabled Qt.
+- The sandbox has only `C`/`C.utf8` locales. Locale-dependent ordering differences on a real Omarchy install are therefore unverified, always.
+- Build artifacts outside the repository (`/tmp`) do **not** persist between sessions. Re-create the toolchain and re-run checks rather than citing earlier results for new code.
 
 ## Work style
 

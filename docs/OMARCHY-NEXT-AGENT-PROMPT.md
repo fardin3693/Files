@@ -6,8 +6,8 @@
 > supplies. Keep this file updated at the end of every slice.
 >
 > Last updated: 2026-12-08, after Module 4 slice 4 (wiring `files-fs-foundation`
-> into the prototype shell). **8 bounded slices done, roughly 27–39 remaining**
-> (table: `docs/OMARCHY-MIGRATION.md` §"Remaining work").
+> into the prototype shell), PR #11. **8 bounded slices done, roughly 27–39
+> remaining** (table: `docs/OMARCHY-MIGRATION.md` §"Remaining work").
 
 ---
 

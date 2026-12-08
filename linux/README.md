@@ -49,7 +49,7 @@ pacman -Q qt6-base qt6-wayland cmake
 
 - [ ] Builds on Arch/Omarchy and launches on Hyprland/Wayland
 - [ ] Generated 1,000-item fixture scrolls without jank
-- [ ] Name, size, and modified-date sorting work (ordering logic for all three columns is exercised headlessly by the `sort-parity`/`sort-parity-view` tests; the interactive column-switch check on Omarchy is still open)
+- [ ] Name, size, and modified-date sorting work (ordering logic for all three columns is exercised headlessly by the `sort-parity`, `sort-parity-view`, and `fs-wiring` tests; the interactive column-switch check on Omarchy is still open)
 - [ ] Keyboard-only paths work (Tab, arrows, Ctrl+L/T/W, Ctrl+1..9, Alt+Up, F2, Delete)
 - [ ] AT-SPI labels can be inspected on Omarchy
 - [ ] Reference screenshots and interaction notes are recorded against the Windows baseline (`docs/OMARCHY-BASELINE-INVENTORY.md` §10)

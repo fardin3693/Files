@@ -76,8 +76,8 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
     volume.
 
 ### Testing & safety
-- Test **only** against in-memory models or disposable `QTemporaryDir` fixtures (`/tmp`, `/dev/shm`). Never point tests or prototype runs at a real user/home directory or real system Trash.
-- Register every Qt test target with CTest in `linux/CMakeLists.txt` and keep it headless (`QCoreApplication`, or `QT_QPA_PLATFORM=offscreen` for widget tests).
+- Test **only** against in-memory models, synthetic fixtures, or disposable `QTemporaryDir` fixtures (`/tmp`, `/dev/shm`). Never point tests or prototype runs at a real user/home directory, real `XDG_CONFIG_HOME` / `XDG_DATA_HOME`, or real system Trash.
+- Register every Qt test target with CTest in `linux/CMakeLists.txt` and keep it headless (`QCoreApplication`, or `QT_QPA_PLATFORM=offscreen` for widget tests). Keep `linux/CMakeLists.txt` `add_library`/`add_executable`/`target_link_libraries` declarations straightforward so `linux/tools/icu-recheck.py` resolves and builds every test target without editing that script.
 
 ## Sandbox verification environment
 

@@ -65,7 +65,7 @@ a parity gate that needs a Windows capture no sandbox has. Counts are of
 **bounded slices**, sized like the ones completed so far (one layer or one
 screen/interaction area per slice, each with tests, a slice doc, and its own
 verification run). The reference is ~149k lines of C# and 138 XAML files; the
-prototype is ~6.3k lines of C++ src plus ~5.4k lines of tests, so the shape of
+prototype is ~7.4k lines of C++ src plus ~6.5k lines of tests, so the shape of
 the work ahead is much larger than the work done.
 
 | Module | Slices left (est.) | What is left | Notes |
@@ -93,7 +93,7 @@ By module, the remaining slices are Module 3: 2–3, Module 4: 0, Module 5:
 
 **Roughly 17–23% of the slice work is done, but only a small fraction of the
 *line* work:** the reference is ~149k lines of C# and 138 XAML files, and the
-prototype is ~6.9k lines of C++ src plus ~6.1k lines of tests. The foundation
+prototype is ~7.4k lines of C++ src plus ~6.5k lines of tests. The foundation
 layers are the cheap, highly testable third of the migration; the presentation
 and integration modules (Modules 6–7, ~18–26 slices of the remainder) are the
 bulk of the effort and are the ones that cannot be *verified* in a sandbox. At

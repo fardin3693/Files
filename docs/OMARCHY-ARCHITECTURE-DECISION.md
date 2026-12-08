@@ -1,6 +1,6 @@
 # Omarchy migration — Architecture decision (Module 2)
 
-> Status: **C++ + Qt6 selected; narrow prototype scaffolded. Build/runtime acceptance remains open.**
+> Status: **C++ + Qt6 selected; prototype now compiles and its core logic is tested headlessly. Desktop/Wayland acceptance remains open.**
 > Branch: `arena/17ddbf53-files` (from `main` @ `2c8215d`)
 > Date: 2026-12-08
 > Prerequisite: `docs/OMARCHY-BASELINE-INVENTORY.md` (Module 1)
@@ -181,7 +181,9 @@ The architecture spike implements **one** shell slice, not the full app:
 - Success criteria: builds on Arch, runs on Wayland, 1k items scroll without jank, keyboard-only navigation works, AT-SPI labels present, parity screenshots vs Windows baseline recorded.
 - Explicit non-goals for the prototype: Grid/Column views, archives, tags, git, previews, settings migration, cloud/WSL/network.
 
-Prototype scaffold: `linux/` (C++17 + Qt Widgets 6.3+). It creates a disposable 1,000-file `QTemporaryDir` fixture and restricts navigation, rename, and trash operations to that tree. See `linux/README.md` for build/run steps and safety limits. The sandbox lacks CMake, Qt6, Hyprland, and Wayland, so the scaffold has **not** been compiled or run. Per the user's direction, Omarchy verification is deferred until after the full migration.
+Prototype scaffold: `linux/` (C++17 + Qt Widgets 6.3+). It creates a disposable, 1,000-file `QTemporaryDir` fixture and restricts navigation, rename, and trash operations to that tree. See `linux/README.md` for build/run steps and safety limits.
+
+**Update since this decision was written:** the scaffold has now been compiled and exercised. A local static Qt 6.5.3 was built from the pinned `qtbase` tag inside the sandbox, the prototype and all test targets build with no warnings, `ctest` runs headlessly, and the Details view was driven under `QT_QPA_PLATFORM=offscreen` against a disposable 1,002-entry tree. That is a build and code-path result only: there is still no display server, AT-SPI, Hyprland, Wayland session, or Omarchy package in the sandbox. The prototype success criteria below are therefore still **open** and are checked only after the full migration, per the user's direction.
 
 Prototype acceptance remains open until the user's post-migration Omarchy test. If that test fails any criterion, reassess the Qt6 choice before release and document the gap; do not claim the spike passed based only on this scaffold.
 
@@ -191,15 +193,16 @@ Prototype acceptance remains open until the user's post-migration Omarchy test. 
 
 The user selected **C++ + Qt6 (Option C)** and confirmed **Omarchy-only scope** on 2026-12-08. Other distributions, desktop environments, and X11 are not included. Omarchy verification is deferred until after the full migration, per the user's earlier instruction.
 
-The narrow prototype in §7 is scaffolded under `linux/`. This records the selected architecture and begins the spike; it does **not** claim the prototype success criteria have passed. The sandbox lacks Qt6/CMake/Hyprland/Wayland, and the user will verify on Omarchy after the full migration.
+The narrow prototype in §7 is scaffolded under `linux/` and now compiles and runs headlessly. This records the selected architecture and the spike's progress; it does **not** claim the prototype success criteria have passed. The sandbox has no Hyprland/Wayland session or display server, and the user will verify on Omarchy after the full migration.
 
 ---
 
 ## 9. Verification performed and limitations
 
 - **Verified here:** baseline inventory inspection and counts; architecture tradeoff analysis; source/build configuration written for a bounded Qt6 Widgets prototype; `linux/README.md` documents scope, safety, and Omarchy test steps.
-- **Environment here:** Debian 12 sandbox; Python 3.11.2, gcc/g++ available; **no** .NET SDK, Rust, CMake, Qt6 headers/libraries, `pkg-config`, Hyprland, or Wayland session. The prototype was **not compiled or run**.
-- **Not verified:** Qt API/build compatibility, performance, keyboard behavior, AT-SPI, native Wayland use, Omarchy behavior, or parity screenshots. Per user instruction, Omarchy verification is deferred until after the full migration. No claim of Linux parity or completion is made.
+- **Environment here:** Debian 12 sandbox; Python 3.11.2, gcc/g++ available; **no** .NET SDK, Rust, CMake, Qt6 headers/libraries, ICU headers, `pkg-config`, Hyprland, or Wayland session in the base image.
+- **Update:** CMake/Ninja were installed into a Python venv and Qt 6.5.3 was built from source, which allowed the prototype to be compiled and its core logic tested. See `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment". These build artifacts live outside the repository and do not persist between sessions.
+- **Not verified:** performance on Omarchy, keyboard behavior in a real session, AT-SPI, native Wayland use, Omarchy packaging, locale collation, real-filesystem behavior, or parity screenshots. Per user instruction, Omarchy verification is deferred until after the full migration. No claim of Linux parity or completion is made.
 - **Acceptance status:** stack and scope decisions are recorded; prototype scaffold exists; prototype build/runtime acceptance is **open**. This is an architecture spike, not the completion of the full migration.
 
 ---
@@ -209,7 +212,7 @@ The narrow prototype in §7 is scaffolded under `linux/`. This records the selec
 - Added: `docs/OMARCHY-BASELINE-INVENTORY.md`, `docs/OMARCHY-ARCHITECTURE-DECISION.md`, `linux/CMakeLists.txt`, `linux/src/main.cpp`, `linux/README.md` (and `linux/.gitignore`).
 - `src/` remains untouched; the Windows reference is intact.
 - Dependencies: no packages installed. Prototype declares Qt6 Widgets **6.3+** (for `QFile::moveToTrash`) and C++17; no optional shell service is required by the scaffold.
-- Tests: none could run in this sandbox (no Qt/CMake toolchain); Omarchy tests are intentionally deferred. No personal files were accessed.
+- Tests: at the time of this decision none could run (no Qt/CMake toolchain). They now run headlessly after a local Qt build — see `docs/OMARCHY-NAME-SORT-SLICE.md`. Omarchy tests are intentionally deferred. No personal files were accessed.
 - UI/UX parity: only a narrow scaffold exists; full parity is not yet applicable or claimed.
 - Known prototype differences/limits: fixture-only navigation; only three Details columns plus sort; no full toolbar, path history, XDG bookmarks, theme parity, settings, or action system; safe temporary fixture instead of the home directory.
-- Next modular task: **Module 3 — core behavior**, with pure path/sort rules and tests against the Windows reference. Keep prototype acceptance open and test it on Omarchy after the full migration as requested.
+- Next modular task: **Module 3 (continued) — sort parity for non-name columns and item classification**, defined in `docs/OMARCHY-SORT-PARITY-SLICE.md`. The Name column slice is complete and recorded in `docs/OMARCHY-NAME-SORT-SLICE.md`. Keep prototype acceptance open and test it on Omarchy after the full migration as requested.

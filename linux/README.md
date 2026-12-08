@@ -10,6 +10,7 @@
 - Omnibar path field (Ctrl+L, Enter navigates within the fixture)
 - Pinned sidebar entries for the fixture root and two fixture directories
 - `QFileSystemModel` + `QTableView` Details columns (name, size, type, modified), sorting, multi-select, F2 rename
+- Sort by Name uses the reference-derived batch ordering (`NameOrderProxyModel`) and keeps directories first in both directions; Size, Type, and Date modified keep Qt's own file-system-model sorting
 - Delete key asks for confirmation and uses Qt's freedesktop trash implementation (`QFile::moveToTrash`); if trash is unavailable it reports the failure and **never falls back to permanent deletion**
 - Status bar with the active folder path; system Qt style/palette (not yet parity themed)
 - Keyboard navigation via Qt's table/list focus and arrow behavior; Alt+Up moves to parent within the fixture
@@ -46,7 +47,7 @@ pacman -Q qt6-base qt6-wayland cmake
 
 - [ ] Builds on Arch/Omarchy and launches on Hyprland/Wayland
 - [ ] Generated 1,000-item fixture scrolls without jank
-- [ ] Name, size, and modified-date sorting work
+- [ ] Name, size, and modified-date sorting work (Name/Sort ordering logic exercised headlessly; the interactive column-switch check is still open)
 - [ ] Keyboard-only paths work (Tab, arrows, Ctrl+L/T/W, Ctrl+1..9, Alt+Up, F2, Delete)
 - [ ] AT-SPI labels can be inspected on Omarchy
 - [ ] Reference screenshots and interaction notes are recorded against the Windows baseline (`docs/OMARCHY-BASELINE-INVENTORY.md` §10)
@@ -60,20 +61,56 @@ Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/sugge
 
 ## Current verification status
 
-- Code and build configuration: **not compiled here** — sandbox has no CMake, Qt6 headers/libraries, `pkg-config`, Hyprland, or Wayland session.
-- Tests: none run (no Qt toolchain; no personal files accessed).
-- Desktop parity: unverified until Omarchy/Wayland test after the full migration.
+- Build: **the prototype and all three test executables compile with no warnings**
+  (`-Wall -Wextra -Wpedantic`) against a Qt 6.5.3 built from the pinned `qtbase`
+  tag inside the sandbox. The sandbox's own package set has no CMake or Qt6, so
+  that build used a locally compiled Qt, not the distro package.
+- Tests: `deterministic-order` and `name-order-proxy` pass with that build.
+  `name-comparison` aborts there only because the sandbox Qt was configured
+  without ICU, which disables case-insensitive collation ("Case insensitive
+  sorting unsupported in the posix collation implementation"). Both Qt-dependent
+  tests pass when linked against an ICU-enabled Qt 6.5.3 runtime.
+- Runtime: the Details view code paths were exercised headlessly
+  (`QT_QPA_PLATFORM=offscreen`) with a disposable 1,002-entry temporary
+  directory: directory grouping in both directions, index mapping, rename
+  re-ranking, and external file creation.
+- Desktop parity: **unverified**. No display server, AT-SPI, Hyprland, or
+  Wayland session exists in the sandbox, and no Omarchy/Arch packaging was run.
+  Keyboard paths, trash, and visual behavior still need the deferred Omarchy
+  check. No personal files were accessed.
 
-## Module 3 name-sort core (not yet connected)
+## Module 3 name sorting
 
-A reference-derived name comparison and deterministic cycle-resolving batch
-ordering are under `src/core/`. The existing Details view still uses Qt's
-built-in name sort: connecting a batch ranking safely to the asynchronous
-filesystem model requires separate integration work. See
-`docs/OMARCHY-NAME-SORT-SLICE.md` for the acceptance checklist, decisions,
-limitations, and verification status. To run the focused tests on a machine
-with the Qt6/CMake toolchain, build as above and run:
+The reference-derived name comparison and the deterministic batch ordering are
+in `src/core/`. `NameOrderProxyModel` sits between `SafeFileSystemModel` and the
+`QTableView`:
+
+- each directory level is ranked in one batch by `deterministicNameOrder`, so
+  the reference comparison is never given to a sorting algorithm;
+- the proxy compares only precomputed ranks, and always asks Qt to sort the Name
+  column ascending, because Qt encodes descending by swapping `lessThan`
+  arguments;
+- Size, Type, and Date modified are forwarded to the file-system model exactly
+  as before, so those columns are unchanged;
+- inserts, removals, renames, layout changes, and model resets invalidate the
+  ranks, and `QFileSystemModel::fileRenamed` is wired to the proxy because the
+  model's rename path emits no `dataChanged`.
+
+See `docs/OMARCHY-NAME-SORT-SLICE.md` for the acceptance checklist, its results,
+documented differences, and what remains unverified.
+
+**Known gap, next slice:** Size, Type, and Date modified still use Qt's own
+sorting. The reference groups directories first for those columns too, and breaks
+ties by natural name; Qt does neither. `docs/OMARCHY-SORT-PARITY-SLICE.md` defines
+that work.
+
+To run the focused tests:
 
 ```bash
+cmake -S linux -B linux/build -DCMAKE_BUILD_TYPE=Release
+cmake --build linux/build -j
 ctest --test-dir linux/build --output-on-failure
 ```
+
+`name-order-proxy` needs no display: it uses `QCoreApplication` and an
+in-memory model, never real files.

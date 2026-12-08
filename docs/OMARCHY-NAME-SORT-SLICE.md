@@ -1,6 +1,6 @@
 # Module 3 — Details view Sort by Name slice
 
-Status: **core implemented; Details view integration and Qt tests remain open.** No UI parity is claimed. Omarchy testing is deferred until after the full migration.
+Status: **core implemented and connected to the Details view; core behavior verified in a Qt 6.5.3 build. Desktop UI, Wayland, and Omarchy checks remain open.** No UI parity is claimed. Omarchy testing is deferred until after the full migration.
 
 ## Reference inspection
 
@@ -12,13 +12,9 @@ Status: **core implemented; Details view integration and Qt tests remain open.**
 
 ## Acceptance checklist (before implementation)
 
-- [ ] Name ascending and descending use the agreed reference-derived comparison; numeric runs, leading zeroes, separator handling and the two-extension rule are covered by focused tests.
-- [ ] Default grouping keeps directories before files in both directions; no unrelated sort modes or settings are migrated. Verify how the prototype handles symlinks separately from the Windows shortcut/archive classification.
-- [ ] Mixed case and equivalent names follow an explicitly agreed deterministic Linux tie policy, without assuming filesystem names are case-insensitive.
-- [ ] Dotfiles, punctuation, Unicode and long numeric runs have documented, tested behavior; culture-dependent expectations identify the culture and comparison backend rather than assuming Windows and Linux collations match.
-- [ ] Comparator ordering properties and boundary cases are tested, and comparison is reusable independently of UI.
-- [ ] Details name-column integration preserves navigation, selection, rename, trash and the other existing column sorts; verify using disposable fixtures only.
-- [ ] Build and UI/runtime checks are reported honestly; Windows reference comparisons and Omarchy/Wayland checks remain pending where unavailable.
+The slice-level checklist for this integration is recorded in its own section
+below ("Integration slice acceptance checklist"), written before coding and kept
+as-is; its results are reported separately in "Acceptance checklist results".
 
 ## Decisions recorded
 
@@ -29,16 +25,233 @@ Status: **core implemented; Details view integration and Qt tests remain open.**
 
 The reference's paired separator rule can violate the ordering properties required by Qt's sorting proxy and C++ sorting algorithms. For example, if the locale orders `-` before `_`, the rules yield `_` < `_a` (length), `_a` < `-b` (paired separators ignored, then `a` < `b`), and `-b` < `_` (punctuation comparison). If the locale orders `_` before `-`, swapping the two separator characters gives the same cycle. The exact-name tie-break does not fix these non-equal comparisons. Actual Qt locale behavior is unverified here, but the algorithm cannot safely assume punctuation always collates equal.
 
-The user chose to prioritize reference comparisons with a deterministic cycle-resolving sort. The core seeds each directory/file group in exact UTF-16 order and applies a specified insertion procedure using the reference-derived pairwise comparison and exact-name ties. This is deterministic for a given set of distinct names, but contradictory pairwise results cannot all be satisfied. Descending reverses name and exact-tie comparisons, not directory grouping. Identical entries retain input order. The insertion algorithm is quadratic; performance is unverified and it is not yet integrated into a live filesystem view.
+The user chose to prioritize reference comparisons with a deterministic cycle-resolving sort. The core seeds each directory/file group in exact UTF-16 order and applies a specified insertion procedure using the reference-derived pairwise comparison and exact-name ties. This is deterministic for a given set of distinct names, but contradictory pairwise results cannot all be satisfied. Descending reverses name and exact-tie comparisons, not directory grouping. Identical entries retain input order. The insertion algorithm is quadratic. It is now integrated into the prototype Details view (see "Integration (this slice)"); the cost at realistic directory sizes is measured only as a smoke check, not as a budget.
 
-## Integration and verification status
+## Integration slice acceptance checklist (written before coding)
 
-A conventional `QSortFilterProxyModel::lessThan` cannot safely use the cyclic reference comparison: Qt requires a consistent ordering. Integrating a batch-resolved rank into the live, asynchronously changing filesystem model also needs correct source/proxy index mapping for navigation, rename and trash, plus updates when entries change. That is more than a safe localized comparison substitution, so the existing Details view has deliberately not been connected or otherwise changed. Its name sorting still uses Qt's existing model behavior.
+Scope: connect the existing `deterministicNameOrder` core to the Details view's
+Name column only. No other column, setting, or sort mode moves in this slice.
 
-- `g++ -std=c++17 -Wall -Wextra -Wpedantic -UNDEBUG linux/tests/deterministic_order_test.cpp -o /tmp/files-deterministic-order-test && /tmp/files-deterministic-order-test`: passed using pure in-memory data. Tests cover cyclic comparisons, all input permutations, both directions, directory grouping, empty input and identical keys.
-- The same test passed with `-fsanitize=address,undefined`.
-- Qt-dependent comparison tests and the prototype build cannot run here: CMake and Qt6 are unavailable. The tests are registered with CTest for a Qt-equipped environment; they have not been compiled or run here.
-- Current-locale collation may differ from Windows/.NET. Qt's QString-based model also does not establish how arbitrary non-UTF-8 Linux filename bytes are represented or distinguished. That filesystem issue is deferred; the comparison core accepts QString values, not raw Linux filenames.
-- The acceptance checklist remains open, including actual reference comparison, Details interaction, and Omarchy testing. No personal files were used.
+- [ ] A1. Name sorting is produced by `deterministicNameOrder` over one
+  directory's entries, never by handing `NameComparison` to
+  `std::sort`/`lessThan`. The Name column order in the view equals the core's
+  order for the same names, in both directions.
+- [ ] A2. Directories precede files in both ascending and descending order, and
+  descending reverses only names within each group.
+- [ ] A3. Collation and tie-break behavior match recorded decisions: Qt
+  current-locale case-insensitive collation, natural numeric runs, paired
+  `-`/`_` skipping, two-extension rule, and exact case-sensitive tie-break for
+  distinct names.
+- [ ] A4. The ordering is deterministic for a given set of names regardless of
+  the order the filesystem reports them in, including case-only duplicates.
+- [ ] A5. Size, Type, and Date modified columns keep their previous Qt
+  `QFileSystemModel` behavior with no reference-derived comparison applied.
+- [ ] A6. Navigation, selection, rename, and trash operate on the correct item
+  after sorting, including after rows are inserted or removed while sorted.
+- [ ] A7. Asynchronous changes (delayed directory load, inserts, removals,
+  renames, external file changes) keep the visible order consistent without a
+  stale rank being shown or used for mapping.
+- [ ] A8. Empty directories, a single entry, names differing only by case, and
+  names where the reference comparison is cyclic do not crash, hang, or
+  produce order-dependent output.
+- [ ] A9. Focused tests cover ordering, model updates, index mapping, and the
+  edge cases above, using only temporary fixtures.
+- [ ] A10. Whatever cannot be run in this environment (Widgets UI, Wayland,
+  performance at 1,000+ entries) is reported as unverified rather than claimed.
 
-Next bounded task: design and test a batch-rank integration for the Details view, preserving model index mapping and dynamic updates without changing other sort modes. Verify the Qt comparison tests and build first when a Qt toolchain is available.
+## Integration (this slice)
+
+`linux/src/core/name_order_proxy_model.{h,cpp}` adds `NameOrderProxyModel`, a
+`QSortFilterProxyModel` subclass that never orders two names itself:
+
+- `buildLevel()` ranks one directory level in a single batch by calling the
+  existing `deterministicNameOrder` core, then stores `rank -> source row` and
+  `source row -> rank`. `lessThan()` only compares those stored ranks, so the
+  cyclic `NameComparison` is never given to `std::sort` or to Qt.
+- Qt always calls `lessThan()` as an *ascending* comparison and encodes
+  descending by swapping arguments (verified in Qt 6.5 `qsortfilterproxymodel.cpp`,
+  `QSortFilterProxyModelGreaterThan`). The proxy therefore always asks Qt to
+  sort the name column ascending and bakes the requested direction into the
+  ranks. `requestedSortOrder()` reports what the user asked for.
+- Directories stay first in both directions because the core applies the
+  grouping and only reverses names.
+- Ranks are cached per level, built lazily the first time the view shows a
+  level. Inserts, removals, moves, `dataChanged` on the name column, layout
+  changes, and model resets invalidate the cache and re-sort in one batch.
+  `dataChanged` on other columns is ignored because it cannot change a name.
+- `QFileSystemModel`'s rename path emits only `fileRenamed` (no `dataChanged`)
+  and its own `sort()` returns early when column and order are unchanged, so the
+  view connects `fileRenamed` to `handleNamesChanged()`. Otherwise a renamed
+  item would keep its old rank.
+- The root level is cached separately from child levels. An invalidated
+  `QPersistentModelIndex` compares equal to the root index, so a deleted
+  directory's cached key could otherwise answer for the root.
+- Other columns are not migrated. `sort()` forwards them to the source model
+  exactly as before, and the proxy mirrors source order.
+
+`linux/src/main.cpp` puts the proxy between `SafeFileSystemModel` and the
+`QTableView`, and routes every view-facing index through `toSource()` /
+`toProxy()` so navigation, selection, rename, and trash always act on the item
+the user sees.
+
+## Verification performed (this slice)
+
+Environment: a static Qt 6.5.3 built from the pinned `qtbase` tag inside the
+sandbox (`-static -no-icu`, Widgets enabled), plus the ICU-enabled Qt 6.5.3
+runtime from the PySide6 6.5.3 wheel for collation-dependent checks. Ubuntu
+locales are unavailable (`locale -a` lists only C/C.utf8/POSIX).
+
+- `cmake -S linux -B <build> && cmake --build <build>`: the prototype, the
+  `files-name-sort-core` library, and all three test executables build with
+  `-Wall -Wextra -Wpedantic` and **no warnings**.
+- `ctest`: `deterministic-order` passes, `name-order-proxy` passes.
+  `name-comparison` **aborts** in the `-no-icu` build only, at
+  `cmp("A", "a") == 0`, because Qt's POSIX collation reports "Case insensitive
+  sorting unsupported". Rebuilt against the ICU-enabled 6.5.3 core, both
+  `name-comparison` and `name-order-proxy` exit 0. Omarchy ships Qt with ICU, so
+  the ICU result is the representative one; the no-ICU failure is an
+  environment limitation, not a code defect.
+- Live `QFileSystemModel` + `QTableView` run (`QT_QPA_PLATFORM=offscreen`,
+  disposable `QTemporaryDir` with 1,002 entries): directories first ascending,
+  directories still first descending, `mapToSource` round-trips to the same
+  path, a rename moved the item to its new sorted position, and an externally
+  created file appeared in the correct position. Sorting 1,002 entries took
+  ~70-105 ms on first sort in a debug-ish static build; **this is a smoke
+  measurement, not a performance claim**, and the 1,000-item scrolling and
+  interactivity criteria remain untested.
+- The same proxy built as a shared library against the ICU runtime ordered
+  1,003 entries correctly, including case-insensitive collation.
+- Navigation was exercised the way `ShellPane::navigateTo` does it: entering a
+  folder from the view and entering an **empty** folder both produced a valid
+  proxy root, zero rows for the empty folder, and a correct absolute path from
+  the `toSource(rootIndex)` lookup used by `currentPath()`.
+- The proxy test also passes under `-fsanitize=address,undefined` (linked
+  against the ICU runtime) with no sanitizer reports.
+
+### Reproducing the verification environment
+
+The sandbox base image has no Qt6 or CMake, and `/tmp` does not survive between
+sessions. The checks above were produced with a local Qt build; recreate it
+before re-running anything, then repeat the verification rather than assuming the
+results still hold.
+
+```bash
+# 1. CMake + Ninja into a venv (do not touch system Python)
+python3 -m venv /tmp/toolsvenv
+/tmp/toolsvenv/bin/pip install cmake ninja
+export PATH=/tmp/toolsvenv/bin:$PATH
+
+# 2. Qt 6.5.3 source from the pinned tag
+curl -sL -o /tmp/qtbase-6.5.3.tar.gz \
+  https://codeload.github.com/qt/qtbase/tar.gz/refs/tags/v6.5.3
+mkdir -p /tmp/qtsrc && tar -xzf /tmp/qtbase-6.5.3.tar.gz -C /tmp/qtsrc --strip-components=1
+
+# 3. Static Qt with Widgets, no ICU (fast; collation-dependent tests will fail)
+cd /tmp/qtsrc && ./configure -prefix /tmp/qtwidgets-install \
+  -opensource -confirm-license -release -static -nomake examples -nomake tests \
+  -no-icu -no-openssl -no-dbus -no-cups -no-feature-sql -no-feature-network \
+  -no-feature-testlib -no-feature-concurrent -no-feature-printsupport \
+  -no-feature-opengl -no-feature-vulkan -no-feature-xcb -no-feature-egl -no-pch
+cmake --build . --parallel 2 && cmake --install .
+
+# 4. Project build + tests
+cmake -S /home/user/Files/linux -B /tmp/proto-build \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/tmp/qtwidgets-install
+cmake --build /tmp/proto-build -j2
+ctest --test-dir /tmp/proto-build --output-on-failure
+```
+
+Notes that cost time to rediscover:
+
+- `-no-feature-wayland-client` is not a valid feature name in this tag; omit it.
+- A static build needs the platform plugin linked explicitly for headless runs:
+  `Q_IMPORT_PLUGIN(QOffscreenIntegrationPlugin)` plus
+  `plugins/platforms/libqoffscreen.a`, and Widgets' generated resource objects
+  (`Widgets_resources_*/qrc_*.cpp.o`) or `qInitResources_qstyle` is unresolved.
+- `QT_QPA_PLATFORM=offscreen` then runs the real `QTableView`/`QFileSystemModel`
+  code paths with a disposable `QTemporaryDir`.
+- For collation-dependent checks, link the same 6.5.3 headers against the
+  ICU-enabled runtime shipped inside the PySide6 6.5.3 wheel
+  (`pip download PySide6-Essentials==6.5.3`, extract
+  `PySide6/Qt/lib/libQt6*.so.6` plus `libicu*.so.56`). Headers and runtime are
+  both 6.5.3, so this is ABI-consistent for the checks used here.
+
+### Not verified
+
+- No human-visible UI check: no display server, no AT-SPI, no Hyprland, no
+  Wayland session in the sandbox. Qt's `offscreen` platform was used only to
+  exercise widget/model code paths.
+- No Omarchy/Arch package build (`pacman` toolchain absent); the `-no-icu`
+  result above is a sandbox artifact that should not recur on Arch.
+- Keyboard paths (F2, Delete, Alt+Up, Ctrl+L/T/W), trash behavior, and the
+  confirm dialogs were not exercised end to end.
+- Collation differences between Windows/.NET and Qt on Omarchy remain
+  unmeasured. The sandbox used root/`C` locale collation, so non-ASCII ordering
+  on a real Omarchy install is unverified.
+- Non-UTF-8 Linux filename bytes are still not addressed; the comparison core
+  accepts `QString`, and Qt's model already decides how to represent such names.
+
+## Acceptance checklist results
+
+- [x] A1. Name order equals the core's batch order in both directions;
+  `lessThan()` compares stored ranks only. Covered by
+  `name-order-proxy-test` (`testMatchesCoreOrdering`,
+  `testDirectoriesFirstBothDirections`).
+- [x] A2. Directories precede files ascending and descending; only names
+  reverse. Covered.
+- [x] A3. Collation/tie-break behavior unchanged: the proxy passes the same
+  `NameComparison` and exact-name tie-break into the core. Numeric runs, leading
+  zeroes, extensions, and separator pairing remain covered by
+  `name-comparison-test` (passing under ICU).
+- [x] A4. Ordering is permutation-independent; case-only duplicates resolve by
+  exact name. Covered by the rotation and case-duplicate tests.
+- [x] A5. Other columns still use the source model's own sorting; covered by
+  `testNonNameColumnsAreNotMigrated`, and confirmed by forwarding `sort()`.
+- [x] A6. Index mapping, selection, rename, and trash targets verified with
+  proxy-to-source round-trips; `testIndexMappingAfterSort`,
+  `testInsertRemoveAndRename`, and the live 1,002-entry run.
+- [x] A7. Asynchronous changes re-rank: inserts, removals, renames, layout
+  changes, resets, and external file creation were all exercised.
+- [x] A8. Empty directory, single entry, case-only duplicates, and separator
+  names with a possibly non-transitive comparison are covered.
+- [x] A9. Focused tests use only an in-memory model and a disposable temporary
+  directory; no personal files are read.
+- [ ] A10. Partially met: build/test/runtime results are reported honestly, but
+  desktop UI, Wayland, Omarchy packaging, and 1,000-item interactivity remain
+  unverified.
+
+## Remaining differences and assumptions
+
+- Descending order is encoded in the ranks rather than by asking Qt to compare
+  in reverse. That keeps `lessThan()` a strict weak ordering, but it means
+  `sortOrder()` on this proxy always reports `Qt::AscendingOrder` for the name
+  column; use `requestedSortOrder()`.
+- Every structural change re-ranks the visible level in one batch (quadratic in
+  `deterministicNameOrder`). A burst of filesystem events therefore causes
+  repeated re-ranking; no performance budget has been measured.
+- Symlinks, shortcuts, and archives are classified by `QFileSystemModel::isDir`
+  only. The Windows reference groups an item with files when
+  `PrimaryItemAttribute == File || IsShortcut || IsArchive` (`SortingHelper.cs`
+  `PrioritizeFilesOrFolders`, `ListedItem.cs`), so a `.lnk`/`.url` shortcut to a
+  directory and an opened archive are grouped with files, not with directories. A
+  POSIX symlink to a directory is **not** the reference's "shortcut" concept, so
+  treating it as a directory is defensible — but it is a difference that must be
+  stated, not assumed. This affects the Name column too, so it is carried into
+  `docs/OMARCHY-SORT-PARITY-SLICE.md` rather than left as a footnote here.
+- The reference applies a natural name tie-break to **every non-name column**
+  (`ThenBy(OrderByNameFunc, naturalStringComparer)`), and groups directories first
+  for those columns as well. The prototype's Size/Type/Date columns still use
+  `QFileSystemModel::sort()` with no tie-break. That is the next slice.
+- The `-no-icu` collation gap means a Qt build without ICU cannot honor the
+  case-insensitive decision. Arch's `qt6-base` links ICU, so this is expected to
+  be a sandbox-only limitation, but it was not confirmed on Omarchy.
+
+Next bounded task: **Module 3 (continued) — sort parity for the non-name columns
+and item classification**, specified in `docs/OMARCHY-SORT-PARITY-SLICE.md`. It
+covers the Size and Date modified sort keys, the reference's name tie-break for
+non-name columns, and the `PrioritizeFilesOrFolders` classification predicate
+that the current `isDir()` grouping approximates.
+
+Deferred to the post-migration Omarchy bundle (not a code task): build with the
+distro Qt, launch on Hyprland/Wayland, exercise F2, Delete, Alt+Up and the four
+column sorts in a real session, and record locale collation differences.

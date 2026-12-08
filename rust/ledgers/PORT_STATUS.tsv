@@ -3,7 +3,7 @@ core.natural_sort	files-core	src/Files.App/Helpers/NaturalStringComparer.cs	done
 core.size_format	files-core	src/Files.App/Extensions/StringExtensions.cs	done	A00 2026-12-07	S-0001	symbols:ToSizeString,ToLongSizeString;tests:4;doctests:1	localized abbreviations deferred to UI layer
 core.path	files-core	src/Files.App/Helpers/PathNormalization.cs	todo	-	-	symbols:NormalizePath,GetPathRoot;tests:>=6	also port LocationHelpers path rules, not geocoding
 core.patterns	files-core	src/Files.App/Helpers/RegexHelpers.cs	blocked	-	-	symbols:AlternateStream,SpaceSplit,WindowsPath,RecycleBinPath,GitBranchName,WhitespaceAtLeastOnce;tests:>=8	blocked-by:D-0005;add regex as a git dependency first
-core.file_extensions	files-core	src/Files.Shared/Helpers/FileExtensionHelpers.cs	todo	-	-	symbols:Is*,Has*;tests:>=10	398 LOC of pure predicates; good first module
+core.file_extensions	files-core	src/Files.Shared/Helpers/FileExtensionHelpers.cs	done	A411 2026-12-07	S-0004	symbols:Is*,Has*;tests:13	398 LOC of pure predicates; good first module
 core.settings_model	files-core	src/Files.App/Data/Contracts/I*SettingsService.cs	blocked	-	-	keys+types parity;roundtrip:toml	blocked-by:D-0006;needs JSON/TOML decision before porting
 storage.enumerate	files-storage	src/Files.Storage/Contracts/IWatcher.cs	planned	-	-	listing parity on fixture tree;watch events parity	requires core.path first
 storage.transfer	files-storage	src/Files.Storage/Windows/*	deferred	-	-	copy/move/delete parity with conflict policies	keep C# until decode of FileOperationType is proven

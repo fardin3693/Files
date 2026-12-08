@@ -27,7 +27,10 @@ fn print_usage(program: &str, out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "List PATH (default: .) with natural ordering.")?;
     writeln!(out)?;
     writeln!(out, "Options:")?;
-    writeln!(out, "  -c, --case-sensitive  Compare names case-sensitively")?;
+    writeln!(
+        out,
+        "  -c, --case-sensitive  Compare names case-sensitively"
+    )?;
     writeln!(out, "  -s, --size            Show file sizes")?;
     writeln!(out, "  -h, --help            Print this help")?;
     Ok(())
@@ -83,7 +86,11 @@ fn run(options: &Options, out: &mut impl Write) -> io::Result<()> {
         if is_dir {
             writeln!(out, "{name}/")?;
         } else if options.show_size {
-            writeln!(out, "{name}  {}", format_size(len as u128, Default::default()))?;
+            writeln!(
+                out,
+                "{name}  {}",
+                format_size(len as u128, Default::default())
+            )?;
         } else {
             writeln!(out, "{name}")?;
         }

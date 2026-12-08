@@ -15,6 +15,8 @@ Treat the current app as the product specification. Preserve its screens, inform
   - [`docs/OMARCHY-BASELINE-INVENTORY.md`](docs/OMARCHY-BASELINE-INVENTORY.md) — Module 1 inventory of the reference app.
   - [`docs/OMARCHY-ARCHITECTURE-DECISION.md`](docs/OMARCHY-ARCHITECTURE-DECISION.md) — Module 2 stack/scope decision and prototype plan.
   - [`docs/OMARCHY-NAME-SORT-SLICE.md`](docs/OMARCHY-NAME-SORT-SLICE.md) — Module 3 name-sort core, Details-view integration, and its verification status.
+  - [`docs/OMARCHY-SORT-PARITY-SLICE.md`](docs/OMARCHY-SORT-PARITY-SLICE.md) — Module 3 Size/Date ordering, classification predicate, B1–B10 results, verification matrix.
+  - [`docs/OMARCHY-NEXT-AGENT-PROMPT.md`](docs/OMARCHY-NEXT-AGENT-PROMPT.md) — handoff prompt: current status, environment rebuild, and the next bounded task (start here if you are the continuation agent).
   - [`linux/README.md`](linux/README.md) — prototype scope, safety boundary, build/run, and current verification status.
 - The C# app in `src/` remains the behavioral and visual reference. Do not remove, move, or weaken it during migration.
 - Keep the prototype runnable at all times: `linux/src/main.cpp` must stay a working shell slice. Do not leave it half-wired to a new model.

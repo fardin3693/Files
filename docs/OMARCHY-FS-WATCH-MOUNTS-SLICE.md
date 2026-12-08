@@ -530,9 +530,10 @@ notifier, or timer leaks across the full lifecycle (D-3).
 ## 9. Next task
 
 **Module 4, slice 4 — wiring `files-fs-foundation` into the prototype shell**
-(`linux/src/main.cpp`): replace `QFileSystemModel` with
-`directory_enumeration` + `NameOrderProxyModel` over a source model fed by
-`listDirectory`, drive the Details view's live updates from `DirectoryWatcher`
-batches (and `rescanRequired` → re-enumerate), and populate a sidebar `Drives`
-section from `discoverMounts()`. Still fixture-sandboxed, still no Omarchy
-execution, and the existing parity gate notes stay open.
+(`linux/src/main.cpp`): replace `QFileSystemModel` with a source model fed by
+`listDirectory()` and point the **existing, already provider-based**
+`NameOrderProxyModel` at it (no ordering rewrite); drive the Details view's live
+updates from `DirectoryWatcher` batches (`rescanRequired` → re-enumerate); and
+populate a sidebar `Drives` section from `discoverMounts()`. Still
+fixture-sandboxed, still no Omarchy execution, and the existing parity gate
+notes stay open. Full specification: `docs/OMARCHY-NEXT-AGENT-PROMPT.md`.

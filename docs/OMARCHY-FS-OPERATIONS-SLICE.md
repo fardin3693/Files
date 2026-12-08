@@ -446,6 +446,10 @@ warnings, 0 ASan/UBSan reports**.
 
 ## 9. Next task
 
+> Historical: slice 3 has since been delivered (see
+> `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`). The current next task lives in
+> `docs/OMARCHY-NEXT-AGENT-PROMPT.md`.
+
 **Module 4, slice 3 — filesystem watching and mounts/volumes** (Linux directory
 watching via `inotify` / `QFileSystemWatcher` with event coalescing, overflow /
 rename-cookie / watched-dir-deleted recovery, plus mount/volume discovery via

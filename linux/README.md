@@ -13,7 +13,7 @@
 - Sorting (Name, Size, Date modified) uses the reference-derived batch ordering (`NameOrderProxyModel`): byte/timestamp keys from `QFileSystemModel::fileInfo()`, natural name tie-break, directories first in both directions; Type keeps Qt's file-system-model sorting (documented gap)
 - Delete key asks for confirmation and uses Qt's freedesktop trash implementation (`QFile::moveToTrash`); if trash is unavailable it reports the failure and **never falls back to permanent deletion**
 - Status bar with the active folder path; system Qt style/palette (not yet parity themed)
-- A filesystem foundation layer (`src/fs/`) exists and is tested, but the shell **does not use it yet** (see below)
+- A filesystem foundation layer (`src/fs/`) is complete and tested (Module 4, slices 1–3) but the shell **does not use it yet** — wiring it in is Module 4 slice 4 (see below)
 - Keyboard navigation via Qt's table/list focus and arrow behavior; Alt+Up moves to parent within the fixture
 - Accessible names on the primary controls as a starting point (AT-SPI still requires Omarchy testing)
 

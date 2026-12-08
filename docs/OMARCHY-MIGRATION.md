@@ -76,11 +76,28 @@ the work ahead is much larger than the work done.
 | 8. Hardening and release | 4–6 | Keyboard/AT-SPI audit, scaling/localization pass, performance at 10k+ items, packaging, install/update/uninstall, clean-room Omarchy test | Cannot start meaningfully before 5–7 |
 | Cross-cutting | ongoing | ICU/locale verification, non-UTF-8 names, Wayland/Omarchy execution of every deferred check | User-deferred until after the migration |
 
-**Size estimate:** roughly **30–45 bounded slices** remain — of the order of 20
-slices of engineering plus 10–15 of verification/hardening. At the pace of the
-last two sessions (one slice each, including the review gate and the environment
-rebuild) that is dozens of sessions, not a few. The presentation module alone is
-larger than everything completed so far combined.
+**Progress ledger — how much is left:**
+
+| | Slices |
+|---|---|
+| **Completed** | **7** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 3) |
+| **Remaining** | **~28–41** |
+| — engineering | ~18–26 |
+| — verification / hardening | ~10–15 |
+| **Total scope** | **~35–48** |
+
+By module, the remaining slices are Module 3: 2–3, Module 4: 1–2, Module 5:
+3–4, Module 6: 6–8, Module 7: 12–18, Module 8: 4–6.
+
+**Roughly 15–20% of the slice work is done, but only a small fraction of the
+*line* work:** the reference is ~149k lines of C# and 138 XAML files, and the
+prototype is ~6.3k lines of C++ src plus ~5.4k lines of tests. The foundation
+layers are the cheap, highly testable third of the migration; the presentation
+and integration modules (Modules 6–7, ~20–26 slices of the remainder) are the
+bulk of the effort and are the ones that cannot be *verified* in a sandbox. At
+the pace of the last three sessions (one slice each, including the review gate
+and the environment rebuild) this is dozens of sessions, not a few. The
+presentation module alone is larger than everything completed so far combined.
 
 **Confidence is asymmetric.** Modules 4 and 5 are the most predictable — pure
 data and filesystem work, fully fixture-testable, no display needed. Modules 6
@@ -95,10 +112,11 @@ absorbed into an unrelated module:
 - **Desktop/Wayland verification is deferred by user instruction** until after the
   full migration. Every UI claim is unverified until then; say so.
 - The prototype fixture is a disposable temporary directory. It cannot browse a real
-  filesystem. The filesystem foundation layer now exists and is fixture-tested, but it
-  is **not wired into the shell**, so anything depending on real user files, real
-  mounts, or Omarchy filesystems (btrfs/xfs birth time, `noexec`/`nosuid`, ACLs, FUSE,
-  network paths) stays unverified.
+  filesystem. The filesystem foundation (Module 4, slices 1–3) is complete and
+  fixture-tested but **not wired into the shell**; slice 4 is the wiring. Until
+  then anything depending on real user files, real mounts, or Omarchy filesystems
+  (btrfs/xfs birth time, `noexec`/`nosuid`, ACLs, FUSE, network paths) stays
+  unverified.
 - Locale collation behavior on a real Omarchy install (ICU, glibc locales) is unmeasured.
 
 ## UI/UX parity gate

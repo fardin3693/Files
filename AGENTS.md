@@ -8,7 +8,7 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 
 ## Start here
 
-1. [`docs/OMARCHY-NEXT-AGENT-PROMPT.md`](docs/OMARCHY-NEXT-AGENT-PROMPT.md) — **continuation entry point**: current status, environment rebuild recipe, Step 0 review gate, and the next bounded task.
+1. [`docs/OMARCHY-NEXT-AGENT-PROMPT.md`](docs/OMARCHY-NEXT-AGENT-PROMPT.md) — **continuation entry point**: current status, environment rebuild recipe, Step 0 review gate, definition of done, and the next bounded task.
 2. [`docs/OMARCHY-MIGRATION.md`](docs/OMARCHY-MIGRATION.md) — 8-module migration plan, UI/UX parity gate, current stage, and remaining-work estimate.
 3. [`linux/README.md`](linux/README.md) — prototype scope, sandbox safety boundary, build/test commands, and verification status.
 4. Module documents (read the relevant ones before coding):
@@ -33,7 +33,7 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 - Keep all view-facing operations on proxy indexes and all source-model calls on source indexes, crossing only via `ShellPane::toSource()` / `toProxy()`.
 
 ### Filesystem foundation invariants (`linux/src/fs/`)
-- **Paths & metadata (`path_semantics`, `entry_metadata`, `directory_enumeration`):** `/`-only separators; case-sensitive byte-exact comparison; no drive roots, ADS, or `.lnk` assumptions; directories report size `0`; symlinks keep their own `lstat` size and classify by target; broken symlinks are listed with `SymlinkState::Broken` (never hidden); dotfiles are reported and never filtered by the `fs` layer; an unreadable directory returns a typed `DirectoryError` (never an empty list); a per-entry error never aborts a listing or batch.
+- **Paths & metadata (`path_semantics`, `entry_metadata`, `directory_enumeration`):** `/`-only separators; case-sensitive byte-exact comparison; no drive roots, ADS, or `.lnk` assumptions; directories report size `0`; symlinks keep their own `lstat` size and classify by target; broken symlinks are listed with `LinkState::Broken` (never hidden); dotfiles are reported and never filtered by the `fs` layer; an unreadable directory returns a typed `DirectoryError` (never an empty list); a per-entry error never aborts a listing or batch.
 - **POSIX checks vs Qt helpers:** check operational capability for the current process with `access(2)` and report permission bits from `lstat(2)` `st_mode` (never use `QFileInfo::isReadable()` / `isExecutable()` as permission metadata). Never use `QFileInfo::exists(path)` for no-follow existence — in Qt 6 it runs `stat(2)` and returns `false` on broken symlinks; always use `files::fs::existsNoFollow()` (`::lstat(2)`).
 - **Safe writes (`file_operations`):** default conflict policy is `ConflictPolicy::Fail` (never silently overwrite); regular-file `Overwrite` stages into a sibling temp file before atomic `rename(2)`; copy and recursive permanent delete never dereference symlinks; `trashItems()` pre-validates freedesktop Trash before calling `QFile::moveToTrash` (preventing Qt 6.5's empty-`QDir("")` bug that moves files into `cwd`) and **never** falls back to permanent deletion; `trashItems()` and `deleteItemsPermanently()` must remain separate entry points; `sandboxRoot` containment fails closed unless `allowUnboundedPaths` is explicitly set.
 
@@ -73,6 +73,6 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 ## Sandbox verification environment
 
 - The base sandbox image has no Qt6, CMake, ICU headers, Hyprland, or Wayland session, and `/tmp` does **not** persist across sessions. Rebuild the `/tmp` toolchain every session (`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment") and re-run all checks rather than citing prior session output.
-- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **8/9 green**).
+- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **8/9 green**: `deterministic-order`, `fs-foundation`, `fs-operations`, `fs-mounts`, `fs-watcher`, `name-order-proxy`, `sort-parity`, `sort-parity-view`).
 - Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **9/9 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
 - Desktop/Wayland/Omarchy verification is deferred by user instruction until after the full migration. State unverified items plainly in every slice doc and never present a partial migration as feature-complete.

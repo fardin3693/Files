@@ -13,6 +13,7 @@
 - Sorting (Name, Size, Date modified) uses the reference-derived batch ordering (`NameOrderProxyModel`): byte/timestamp keys from `QFileSystemModel::fileInfo()`, natural name tie-break, directories first in both directions; Type keeps Qt's file-system-model sorting (documented gap)
 - Delete key asks for confirmation and uses Qt's freedesktop trash implementation (`QFile::moveToTrash`); if trash is unavailable it reports the failure and **never falls back to permanent deletion**
 - Status bar with the active folder path; system Qt style/palette (not yet parity themed)
+- A filesystem foundation layer (`src/fs/`) exists and is tested, but the shell **does not use it yet** (see below)
 - Keyboard navigation via Qt's table/list focus and arrow behavior; Alt+Up moves to parent within the fixture
 - Accessible names on the primary controls as a starting point (AT-SPI still requires Omarchy testing)
 
@@ -59,17 +60,50 @@ pacman -Q qt6-base qt6-wayland cmake
 
 Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, full 174-action system, status selection counts, archives, tags, git, previews, properties, settings migration, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets.
 
+## Filesystem foundation (Module 4, slice 1)
+
+`src/fs/` is a Qt Core–only static library (`files-fs-foundation`) that the shell
+does **not** use yet:
+
+- `path_semantics.{h,cpp}` — Linux join/parent/basename/normalization,
+  component-boundary containment, and `file:` URL conversion. No drive roots, no
+  `\` separators, no case folding, no alternate data streams. The header records
+  each Windows rule from `src/Files.App/Helpers/PathNormalization.cs` that does
+  not apply and why.
+- `entry_metadata.{h,cpp}` — one entry from `lstat()`/`stat()`: raw name and
+  absolute path, file/directory/symlink type (symlink classified by target, so a
+  symlink to a directory groups with directories — consistent with
+  `src/core/item_classification.h`), raw byte size (directories 0, like the
+  reference's folder `FileSizeBytes`; a symlink keeps its own `lstat` size),
+  mtime/atime/birth time, the nine permission bits, the dotfile hidden flag, and
+  a per-entry error state. Broken symlinks are **listed** with a `Broken` state,
+  unlike `QFileSystemModel`, which hides them.
+- `directory_enumeration.{h,cpp}` — non-recursive `listDirectory()` returning
+  entries plus a structured `DirectoryError`. An unreadable or absent directory
+  is an error result, never an empty list; a failing entry never aborts the
+  listing. Hidden entries are reported, never filtered (filtering is
+  presentation, and the reference's `ShowDotFiles` defaults to true anyway).
+
+Tests: `fs-foundation` (CTest, headless `QCoreApplication`, every fixture a
+`QTemporaryDir`; one documented skip where the sandbox forbids `chown`).
+`docs/OMARCHY-FS-FOUNDATION-SLICE.md` records the reference mapping, decisions
+D-1..D-6, B1–B7 results, the verification matrix, and what remains unverified.
+**Wiring this layer into `main.cpp` is a later slice**, so the shell's behavior —
+including how it treats broken symlinks — is unchanged.
+
 ## Current verification status
 
-- Build: **the prototype and all three test executables compile with no warnings**
+- Build: **the prototype and all six test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against a Qt 6.5.3 built from the pinned `qtbase`
   tag inside the sandbox. The sandbox's own package set has no CMake or Qt6, so
   that build used a locally compiled Qt, not the distro package.
-- Tests: `deterministic-order` and `name-order-proxy` pass with that build.
+- Tests: five of the six CTest targets pass with that build (`deterministic-order`,
+  `name-order-proxy`, `sort-parity`, `sort-parity-view`, `fs-foundation`).
   `name-comparison` aborts there only because the sandbox Qt was configured
   without ICU, which disables case-insensitive collation ("Case insensitive
-  sorting unsupported in the posix collation implementation"). Both Qt-dependent
-  tests pass when linked against an ICU-enabled Qt 6.5.3 runtime.
+  sorting unsupported in the posix collation implementation"). All six pass when
+  re-linked against an ICU-enabled Qt 6.5.3 runtime (`PySide6-Essentials==6.5.3`
+  wheel; recipe in `docs/OMARCHY-NAME-SORT-SLICE.md`).
 - Runtime: the Details view code paths were exercised headlessly
   (`QT_QPA_PLATFORM=offscreen`) with a disposable 1,002-entry temporary
   directory: directory grouping in both directions, index mapping, rename
@@ -123,5 +157,18 @@ cmake --build linux/build -j
 ctest --test-dir linux/build --output-on-failure
 ```
 
-`name-order-proxy` needs no display: it uses `QCoreApplication` and an
-in-memory model, never real files.
+`name-order-proxy`, `sort-parity`, and `fs-foundation` need no display: they use
+`QCoreApplication`, in-memory models, and disposable `QTemporaryDir` fixtures.
+`sort-parity-view` uses `QApplication` offscreen. No test or manual run may point
+at a real home directory.
+
+For the ICU-enabled re-check (a `-no-icu` Qt cannot do case-insensitive
+collation), use the checked-in helper rather than rebuilding the procedure by
+hand — it reads the test targets from `CMakeLists.txt`:
+
+```bash
+python3 linux/tools/icu-recheck.py      # expects every test binary green
+```
+
+Its header lists the one-time download/extract steps for the
+`PySide6-Essentials==6.5.3` wheel.

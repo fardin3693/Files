@@ -328,7 +328,7 @@ Before any Linux presentation slice, capture on Windows at a fixed baseline:
 - **Verified here:** file-structure inspection, XAML/code reads, counts (`138 XAML, 1,213 C#, 174 Actions, 49 locales, 1,552 en-US keys`), settings contracts, dependency lists. Commands: `find`, `grep`, `head` on the branch above.
 - **Environment here:** Debian 12 sandbox, Python 3.11.2, gcc/g++; **no** .NET SDK, Rust, CMake, Qt6 headers/libraries, `pkg-config`, Hyprland, or Wayland session (`WAYLAND_DISPLAY` empty, `XDG_SESSION_TYPE` empty).
 - **Not verified:** Windows screenshots, runtime behavior, Omarchy/Hyprland behavior, or the later Qt prototype. Per user instruction, Omarchy verification is deferred until after the full migration. Nothing in this doc claims Omarchy parity.
-- **Current migration status:** Module 2 architecture decision is recorded as C++ + Qt6, Omarchy-only; the narrow prototype scaffold is under `linux/` and is uncompiled/unverified here. See `docs/OMARCHY-ARCHITECTURE-DECISION.md` and `linux/README.md`.
+- **Current migration status:** out of scope for this document (it is a Module 1 record). See `docs/OMARCHY-MIGRATION.md` for the live stage table, and `linux/README.md` for what the prototype currently does and does not verify. As of this file's last review: Modules 1–2 done, Module 3 substantially done, Module 4 slice 1 done — with no desktop/Wayland/Omarchy verification anywhere, per the user's instruction.
 - **Next modular task:** Module 3 (core behavior: port pure rules with tests against reference behavior), with prototype acceptance to be checked on Omarchy after the full migration.
 
 ---

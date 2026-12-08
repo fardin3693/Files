@@ -1,6 +1,9 @@
 # Module 3 — Details view Sort by Name slice
 
-Status: **core implemented and connected to the Details view; core behavior verified in a Qt 6.5.3 build. Desktop UI, Wayland, and Omarchy checks remain open.** No UI parity is claimed. Omarchy testing is deferred until after the full migration.
+Status: **complete** (name ordering); the non-name columns were finished by the
+follow-up sort-parity slice (`docs/OMARCHY-SORT-PARITY-SLICE.md`). Core behavior is
+verified in a Qt 6.5.3 build. Desktop UI, Wayland, and Omarchy checks remain open.
+No UI parity is claimed. Omarchy testing is deferred until after the full migration.
 
 ## Reference inspection
 
@@ -102,7 +105,7 @@ runtime from the PySide6 6.5.3 wheel for collation-dependent checks. Ubuntu
 locales are unavailable (`locale -a` lists only C/C.utf8/POSIX).
 
 - `cmake -S linux -B <build> && cmake --build <build>`: the prototype, the
-  `files-name-sort-core` library, and all three test executables build with
+  `files-name-sort-core` library, and the test executables that existed then build with
   `-Wall -Wextra -Wpedantic` and **no warnings**.
 - `ctest`: `deterministic-order` passes, `name-order-proxy` passes.
   `name-comparison` **aborts** in the `-no-icu` build only, at

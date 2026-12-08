@@ -35,11 +35,11 @@ The first task is the baseline inventory. Do not skip directly to app-shell impl
 |---|---|---|
 | 1. Baseline inventory | Done (documentation only) | `docs/OMARCHY-BASELINE-INVENTORY.md` |
 | 2. Architecture decision | Done — **C++17 + Qt6 Widgets, Omarchy only** | `docs/OMARCHY-ARCHITECTURE-DECISION.md` |
-| 3. Core behavior | In progress — name ordering **and** non-name sort parity (Size/Date keys, name tie-break, classification) done; Type column and `SortOptions` remain as documented gaps; the path/separators/culture audit continues with the filesystem foundation (M4) | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
-| 4. Filesystem foundation | Not started | — |
+| 3. Core behavior | In progress — name ordering **and** non-name sort parity (Size/Date keys, name tie-break, classification) done; Type column, `SortOptions`, and grouping remain as documented gaps, blocked on Modules 5/6 | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
+| 4. Filesystem foundation | In progress — slice 1 done: Linux path semantics, entry metadata, enumeration with structured errors (headless fixture tests). Writes/watching/mounts next; not yet wired into the shell | `docs/OMARCHY-FS-FOUNDATION-SLICE.md` |
 | 5. Settings and persistence | Not started | — |
 | 6. Desktop integrations | Not started | — |
-| 7. Presentation modules | Shell slice only (`linux/src/main.cpp`) | `linux/README.md` |
+| 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, `QFileSystemModel`-based; not yet on `src/fs/`) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
 **Module 3 continuation (sort parity) is implemented** (commit `fa74f1f`,
@@ -47,16 +47,56 @@ pushed). Decisions, the B1–B10 checklist results, and the verification matrix
 (static `-no-icu` Qt plus an ICU-enabled re-check) are recorded in
 `docs/OMARCHY-SORT-PARITY-SLICE.md`.
 
-**Next bounded task:** step 0 — review that slice (rebuild, re-run the
-verification, check B1–B10 evidence against the diff; the plan gates Module 4
-on this review), then **Module 4, slice 1 — filesystem foundation: Linux path
-semantics, entry metadata, and enumeration with failure handling**. The full
-task specification, environment recipe, and acceptance criteria are in
-`docs/OMARCHY-NEXT-AGENT-PROMPT.md` (the handoff prompt for the next agent).
-Module 4 was chosen over a presentation slice because it is fixture-testable
-headlessly, while presentation parity gates need the Windows reference
-capture that no sandbox has. Do not start Module 5, 6, or a presentation
-slice before the review is reported.
+**Module 4, slice 1 is implemented** (filesystem foundation: Linux path
+semantics, entry metadata from `lstat()`/`stat()`, non-recursive enumeration
+with structured directory and per-entry errors). Its design decisions, B1–B7
+results, and verification matrix are in `docs/OMARCHY-FS-FOUNDATION-SLICE.md`,
+whose §0 also records the **step-0 review of the sort-parity slice** that gated
+this work (rebuilt environment, clean build with zero warnings, 5/6 baseline
+minus the documented `-no-icu` abort, all six binaries green under ICU-enabled
+Qt, B1–B10 claims checked against the code, no defects found).
+
+**Next bounded task: Module 4, slice 2 — safe file operations with fixture
+tests** (copy, move, rename, delete/trash, conflict handling, cancellation,
+permission and error recovery), built on the slice-1 layer and still without
+presentation wiring. The handoff specification is in
+`docs/OMARCHY-NEXT-AGENT-PROMPT.md`. Do not start Module 5, 6, or a presentation
+slice inside that task; presentation parity gates still need the Windows
+reference capture that no sandbox has.
+
+## Remaining work (estimate)
+
+An estimate, not a schedule: the migration has no committed timeline, the
+sandbox cannot verify any desktop claim, and every user-facing slice still owes
+a parity gate that needs a Windows capture no sandbox has. Counts are of
+**bounded slices**, sized like the ones completed so far (one layer or one
+screen/interaction area per slice, each with tests, a slice doc, and its own
+verification run). The reference is ~149k lines of C# and 138 XAML files; the
+prototype is ~2.1k lines of C++ src plus ~2.7k lines of tests, so the shape of
+the work ahead is much larger than the work done.
+
+| Module | Slices left (est.) | What is left | Notes |
+|---|---|---|---|
+| 3. Core behavior | 2–3 | Type column ordering; `SortOptions`/grouping toggles once settings exist; grouping helper (`GroupingHelper`) for the Group-by modes | Blocked on Modules 5/6 respectively, not on effort |
+| 4. Filesystem foundation | 3–4 | Slice 2 safe operations; file watching (inotify + coalescing); mounts/volumes (`QStorageInfo`, `/proc/mounts`, removable media); wiring the layer into the shell | Slice 2 is specified and ready to start |
+| 5. Settings and persistence | 3–4 | Key inventory + types/defaults; storage format; atomic migration/backup of existing user data; export/import; folder overrides | Gates Type/SortOptions and most of Module 7 |
+| 6. Desktop integrations | 6–8 | Trash spec, MIME/open-with, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | Each service needs its own detect/fallback contract (§5 of the architecture doc) |
+| 7. Presentation modules | 12–18 | Shell chrome (toolbar, breadcrumbs, command palette), 4 layouts (Details/Grid/Cards/Column), dual-pane, sidebar sections, panes (info/preview/shelf), home widgets (5), 12 settings pages, 11 properties pages, 16 dialogs, 174 actions + keybindings, theming, localization (49 locales), accessibility | The largest module by far; every slice needs the Windows parity gate |
+| 8. Hardening and release | 4–6 | Keyboard/AT-SPI audit, scaling/localization pass, performance at 10k+ items, packaging, install/update/uninstall, clean-room Omarchy test | Cannot start meaningfully before 5–7 |
+| Cross-cutting | ongoing | ICU/locale verification, non-UTF-8 names, Wayland/Omarchy execution of every deferred check | User-deferred until after the migration |
+
+**Size estimate:** roughly **30–45 bounded slices** remain — of the order of 20
+slices of engineering plus 10–15 of verification/hardening. At the pace of the
+last two sessions (one slice each, including the review gate and the environment
+rebuild) that is dozens of sessions, not a few. The presentation module alone is
+larger than everything completed so far combined.
+
+**Confidence is asymmetric.** Modules 4 and 5 are the most predictable — pure
+data and filesystem work, fully fixture-testable, no display needed. Modules 6
+and 7 are where estimates usually slip: their acceptance criteria depend on
+services and a compositor that do not exist in the sandbox, and Module 7 owes a
+Windows screenshot capture that no sandbox can produce, so its slices can be
+implemented but not *verified* until a real Omarchy machine runs them.
 
 Cross-cutting debt that must be paid before release, and should not be silently
 absorbed into an unrelated module:
@@ -64,8 +104,10 @@ absorbed into an unrelated module:
 - **Desktop/Wayland verification is deferred by user instruction** until after the
   full migration. Every UI claim is unverified until then; say so.
 - The prototype fixture is a disposable temporary directory. It cannot browse a real
-  filesystem, so anything depending on real user files, permissions, or mounts stays
-  unverified until the filesystem module.
+  filesystem. The filesystem foundation layer now exists and is fixture-tested, but it
+  is **not wired into the shell**, so anything depending on real user files, real
+  mounts, or Omarchy filesystems (btrfs/xfs birth time, `noexec`/`nosuid`, ACLs, FUSE,
+  network paths) stays unverified.
 - Locale collation behavior on a real Omarchy install (ICU, glibc locales) is unmeasured.
 
 ## UI/UX parity gate

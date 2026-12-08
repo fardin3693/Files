@@ -35,14 +35,17 @@ target_include_directories(files-name-sort-core PUBLIC src/core)
 files_enable_warnings(files-name-sort-core)
 
 # Module 4 filesystem foundation: Linux path semantics, entry metadata,
-# directory enumeration, and safe file operations with structured errors.
-# Qt Core only (QFileInfo/QDir/QUrl/QStorageInfo), so the tests run headless
+# directory enumeration, safe file operations, inotify-based directory
+# watching, and mount/volume discovery. Qt Core only (QFileInfo/QDir/QUrl/
+# QSocketNotifier/QTimer plus POSIX inotify/statvfs), so the tests run headless
 # with QCoreApplication and never need Gui.
 add_library(files-fs-foundation STATIC
     src/fs/path_semantics.cpp
     src/fs/entry_metadata.cpp
     src/fs/directory_enumeration.cpp
     src/fs/file_operations.cpp
+    src/fs/directory_watcher.cpp
+    src/fs/mount_discovery.cpp
 )
 target_link_libraries(files-fs-foundation PUBLIC Qt6::Core)
 target_include_directories(files-fs-foundation PUBLIC src/fs)
@@ -83,6 +86,26 @@ if(BUILD_TESTING)
     target_include_directories(fs-operations-test PRIVATE tests)
     files_enable_warnings(fs-operations-test)
     add_test(NAME fs-operations COMMAND fs-operations-test)
+
+    # Directory watching (Module 4, slice 3a): inotify create/modify/delete/
+    # attrib, cookie-paired renames, move-in/out, burst coalescing and batching,
+    # watched-directory invalidation, IN_Q_OVERFLOW -> rescanRequired, watch-add
+    # error taxonomy, and teardown. Headless QCoreApplication on disposable
+    # QTemporaryDir fixtures only.
+    add_executable(fs-watcher-test tests/fs_watcher_test.cpp)
+    target_link_libraries(fs-watcher-test PRIVATE files-fs-foundation)
+    target_include_directories(fs-watcher-test PRIVATE tests)
+    files_enable_warnings(fs-watcher-test)
+    add_test(NAME fs-watcher COMMAND fs-watcher-test)
+
+    # Mount/volume discovery (Module 4, slice 3b): /proc/self/mountinfo parsing,
+    # classification and filtering, bind/subvolume identity, and statvfs(3)
+    # capacity. Synthetic mountinfo fixtures plus one read-only live smoke check.
+    add_executable(fs-mounts-test tests/fs_mounts_test.cpp)
+    target_link_libraries(fs-mounts-test PRIVATE files-fs-foundation)
+    target_include_directories(fs-mounts-test PRIVATE tests)
+    files_enable_warnings(fs-mounts-test)
+    add_test(NAME fs-mounts COMMAND fs-mounts-test)
 
     add_executable(name-comparison-test tests/name_comparison_test.cpp)
     target_link_libraries(name-comparison-test PRIVATE files-name-sort-core)

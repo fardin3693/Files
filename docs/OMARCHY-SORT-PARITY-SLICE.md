@@ -74,20 +74,32 @@ From `SortingHelper.cs` and `ListedItem.cs`:
   distinct entries whose `Name` collates equal (case difference), so the same
   determinism argument that drove the name slice applies here.
 
-## 3. What the prototype does now
+## 3. What the prototype does now (after this slice)
 
-- `linux/src/core/name_order_proxy_model.{h,cpp}` ranks **only** the name column, in
-  batches, via `deterministicNameOrder`. Descending is encoded in the ranks because Qt
-  always calls `lessThan` as an ascending comparison.
-- For any other column, `NameOrderProxyModel::sort()` forwards to
-  `QFileSystemModel::sort(column, order)` and mirrors source order
-  (`QSortFilterProxyModel::sort(-1, ...)`).
-- `QFileSystemModel`'s own sort has **no** name tie-break, and its directory grouping
-  is `#ifndef Q_OS_MAC ... place directories before files` applied to both directions.
-- Columns 0..3 are Name, Size, Type, Date modified. Sort values must come from
-  `QFileSystemModel::fileInfo()` / `lastModified()`, **not** from `data()`, whose Size
-  and Date cells are localized display strings. The reference likewise sorts by raw
-  properties (`FileSizeBytes`, `ItemDateModifiedReal`) rather than display labels.
+- `linux/src/core/name_order_proxy_model.{h,cpp}` ranks **every implemented column**
+  in batches through `deterministicNameOrder` (`linux/src/core/deterministic_order.h`),
+  with direction encoded in the ranks because Qt always calls `lessThan` as an
+  ascending comparison. Descending for a migrated column reverses the rank keys and
+  the name tie-break, never the directory grouping.
+- **Name** ranks by `NameComparison` as before. **Size** ranks by
+  `QFileSystemModel::fileInfo(index).size()` (raw bytes; directories key as `0`,
+  matching the reference's `FileSizeBytes = 0` for folders). **Date modified** ranks
+  by `QFileSystemModel::lastModified(index)` timestamps. Column ties fall through to
+  the shared natural name ordering, so there is exactly one ordering implementation.
+- **Type** (column 2) and any unknown column keep the previous behavior: forward to
+  `QFileSystemModel::sort(column, order)` and mirror the source order
+  (`sort(-1, ...)`), because the reference's `ItemType` is a localized,
+  extension-derived label. These remain listed gaps (B7).
+- `dataChanged` re-ranks when it touches column 0 or the active key column;
+  `handleNamesChanged()` recomputes ranks after rename. New/removed rows are
+  re-derived through `invalidateRowsFilter()` + `ensureKeyRanks()`.
+- The grouping predicate lives in `linux/src/core/item_classification.h` as
+  `prioritizeFilesOrFolders()` with the two hard-coded defaults
+  `kSortDirectoriesAlongsideFiles = false` and `kSortFilesFirst = false`
+  (directories first, ascending — see D2 and the decisions record below).
+- The prototype wires this into `linux/src/main.cpp` (SafeFileSystemModel →
+  NameOrderProxyModel → QTableView), with sort keys registered via
+  `setSortKeyProviders`. No settings UI was added.
 
 ## 4. Decisions to make (recommended defaults)
 
@@ -116,30 +128,107 @@ section once chosen. Recommendations, in the project's conservative spirit:
   name, order by exact case-sensitive name, consistent with the name slice's decision
   rather than relying on filesystem enumeration order.
 
+### Decisions recorded
+
+All five recommendations above were adopted as written, with these concrete
+specifications now embodied in the code:
+
+- **D1:** Size and Date modified are migrated; Type is not. Gaps are recorded in B7.
+- **D2:** the predicate is `prioritizeFilesOrFolders(isDirectoryEntry)` in
+  `linux/src/core/item_classification.h`, named for the reference's
+  `PrioritizeFilesOrFolders`. Defaults are hard-coded beside it as
+  `kSortDirectoriesAlongsideFiles = false` and `kSortFilesFirst = false`, so the
+  effective grouping is directories-first in both directions. **Linux mapping:**
+  `QFileSystemModel::isDir()` drives the predicate — a symlink to a directory is a
+  directory entry, a symlink to a file is a file entry (tested). POSIX symlinks are
+  **not** mapped onto `IsShortcut`; the reference's `IsShortcut` is Windows' reparse
+  marker (`ShortcutItem : ListedItem, IShortcutItem`) plus `.lnk`/`.url` launcher
+  files, and its archives branch reports zip containers as `PrimaryItemAttribute =
+  Folder` even though they are files. Those Windows-only classifications stay with
+  the archives/integrations module.
+- **D3:** the tie-break is the same `deterministicNameOrder` call the Name column
+  uses, with `NameComparison` supplied by the proxy's name provider — one ordering
+  implementation, one set of semantics (tested: migrated-column ties match the Name
+  column's ranking exactly, `testMigratedColumnsShareTheNameOrderingCore`).
+- **D4:** `dataChanged` invalidates key ranks when `column == 0` **or**
+  `column == activeSortColumn`; renames go through `handleNamesChanged()` (already
+  connected to `QFileSystemModel::fileRenamed` in `main.cpp`).
+- **D5:** after collating-name equality, ranks fall back to a case-sensitive exact
+  name comparison (`m_compareExact`), never to enumeration order.
+- **Defaults:** one named location (`item_classification.h`), values
+  `false`/`false`/ascending. Descending reverses column value and name tie-break
+  only; the grouping predicate is evaluated identically in both directions.
+
 ## 5. Acceptance checklist (write results into this file when done)
 
-- [ ] B1. Size ascending and descending match the reference's byte-based ordering,
-      with directories first in both directions.
-- [ ] B2. Date modified ascending and descending match the reference's timestamp
-      ordering, with directories first in both directions.
-- [ ] B3. Ties on a migrated column are ordered by the ported natural name comparison,
+- [x] B1. Size ascending and descending match the reference's byte-based ordering,
+      with directories first in both directions. Evidence: `sort-parity-test`
+      (`testSizeAscendingAndDescending`, `testDirectorySizeKeyIsZeroLikeTheReference`,
+      and the shared oracle `expectedFixtureOrder` in `linux/tests/sort_fixture.h`,
+      which encodes grouping-never-reversed + column-value-reversed + exact-name
+      tie-break), plus the live-model e2e (`testFileSystemModelColumnOrderEndToEnd`)
+      under `QT_QPA_PLATFORM=offscreen`.
+- [x] B2. Date modified ascending and descending match the reference's timestamp
+      ordering, with directories first in both directions. Evidence:
+      `testDateModifiedAscendingAndDescending` (distinct mtimes set with
+      `QFile::setFileTime`, sizes varied independently to prove timestamps drive the
+      order) and the e2e date sections.
+- [x] B3. Ties on a migrated column are ordered by the ported natural name comparison,
       not by enumeration order, and are deterministic across permutations.
-- [ ] B4. Descending reverses the column value and the name tie-break but **not** the
-      directory grouping.
-- [ ] B5. The classification predicate is documented, named for the reference concept,
+      Evidence: `testColumnTiesUseNaturalNameOrder` (equal sizes, tie order equals the
+      Name column's order under ascending **and** descending),
+      `testMigratedColumnsShareTheNameOrderingCore` (shuffled insertion order produces
+      identical ranking), and the e2e rename case (`big.txt` → `aaa.txt` re-ranks in
+      its new Size position).
+- [x] B4. Descending reverses the column value and the name tie-break but **not** the
+      directory grouping. Evidence: `testGroupingPredicateMatchesTheReferenceConcept`
+      asserts the predicate is direction-independent, and the oracle/tests never
+      reverse group order; e2e descending sections keep `DirA` before `DirB` while
+      reversing file order.
+- [x] B5. The classification predicate is documented, named for the reference concept,
       and its symlink behavior is tested and stated as a Linux difference where it
-      differs from Windows.
-- [ ] B6. The Name column's existing behavior and tests are unchanged; the migrated
-      columns and Name share one ordering core.
-- [ ] B7. Type column and unimplemented `SortOption`s keep their current behavior and
-      are listed as remaining gaps.
-- [ ] B8. Index mapping, selection, rename, and trash stay correct after each column
-      sort, including when the sorted column has duplicate values.
-- [ ] B9. Asynchronous updates (size/timestamp population after enumeration, external
-      changes) re-rank the migrated columns without stale values being displayed in the
-      wrong order.
-- [ ] B10. Tests use in-memory models and disposable fixtures only; anything that
-      cannot be verified is reported, not claimed.
+      differs from Windows. Evidence: `item_classification.h` header comment (Windows
+      mapping table incl. `IsShortcut`, archives-as-`Folder`), `testFileSystemModel
+      ClassifiesEntriesLikeTheDocumentedMapping` (symlink-to-dir groups with
+      directories, symlink-to-file and a broken symlink group with files — the broken
+      link is absent from `QFileSystemModel`'s listing, itself verified), and the
+      decisions record above.
+- [x] B6. The Name column's existing behavior and tests are unchanged; the migrated
+      columns and Name share one ordering core. Evidence: `name-order-proxy-test` and
+      `deterministic-order-test` untouched and green; `testMigratedColumnsShareThe
+      NameOrderingCore` proves shared-core equivalence; `name_order_proxy_model.cpp`
+      still routes Name through the same `deterministicNameOrder` call.
+- [x] B7. Type column and unimplemented `SortOption`s keep their current behavior and
+      are listed as remaining gaps. Evidence: `testTypeColumnKeepsSourceOrder` and
+      `testIndexMappingSelectionAndRenameAfterMigratedSort` (Type still mirrors
+      `QFileSystemModel::sort(2, ...)`; unimplemented keys fall back to base
+      `lessThan` + base sort). **Gaps recorded:** (a) Type ordering is QFileSystemModel's
+      locale-dependent label order, not the reference's `ItemType` semantics —
+      deliberately out of scope per D1; (b) the reference's `SortOptions` surface
+      (sort-by-name-pull-down extras, `SortDirectoriesAlongsideFiles` /
+      `SortFilesFirst` user toggles, grouping/split options) is not implemented —
+      the two grouping toggles exist only as the hard-coded defaults above, with no
+      settings UI per the slice constraints; (c) Windows-only classifications
+      (`.lnk`/`.url` launchers, archive containers, reparse-point shortcuts) are not
+      mapped and belong to the archives/integrations module.
+- [x] B8. Index mapping, selection, rename, and trash stay correct after each column
+      sort, including when the sorted column has duplicate values. Evidence:
+      `testIndexMappingSelectionAndRenameAfterMigratedSort` (proxy/source mapping,
+      `mapToSource` round-trip, selection preserved across Size sorts with duplicate
+      sizes, rename while sorted) and the view test's `selectionModel()` mapping
+      across Size/Date sorts. **Trash:** not applicable to the model layer —
+      `NameOrderProxyModel` has no trash path (prototype has no trash); no claim made.
+- [x] B9. Asynchronous updates (size/timestamp population after enumeration, external
+      changes) re-rank the migrated columns without stale values being displayed in
+      the wrong order. Evidence: `testKeyChangesReRankMigratedColumns`
+      (`dataChanged` on the active key column re-ranks; unrelated columns do not),
+      the e2e external-file case (a file created *after* the sort lands in its sorted
+      position once the model reports it), and the e2e rename re-rank.
+- [x] B10. Tests use in-memory models and disposable fixtures only; anything that
+      cannot be verified is reported, not claimed. Evidence: all tests use
+      `FakeEntryModel` or a `QTemporaryDir` created and deleted per test
+      (`sort_fixture.h`); no persistent paths, no real user data. Unverified items
+      are listed in §7 below and are not claimed.
 
 ## 6. Constraints and hazards
 
@@ -170,6 +259,21 @@ section once chosen. Recommendations, in the project's conservative spirit:
   before population must not leave a permanently wrong order.
 - The existing proxy always asks Qt for an ascending comparison and encodes direction
   in ranks. Keep that invariant; do not "fix" it by passing `DescendingOrder` down.
+- **Never hold a plain proxy `QModelIndex` across model events.**
+  `QFileSystemModel` self-sorts asynchronously (its defaults are `sortColumn = 0`,
+  ascending; `setRootPath` and newly arrived files queue a `forceSort`), and every
+  source `layoutAboutToBeChanged`/`layoutChanged` makes
+  `QSortFilterProxyModel::_q_sourceLayoutChanged` delete **all** of its index
+  mappings — a captured proxy index then dangles (its `internalPointer` points at a
+  freed mapping) and the next `rowCount()`/`data()` call segfaults. Use a
+  `QPersistentModelIndex` (what `QAbstractItemViewPrivate::root` does) or re-derive
+  the index from the source. The e2e test hit exactly this and is the regression
+  guard for it.
+- **`QFile::setFileTime` is silently ineffective on buffered writes.** Writing with
+  `QFile` and calling `setFileTime` without `flush()` first lets the close-path reset
+  mtime to "now", so fixture timestamps collapse and every date assertion becomes
+  order-dependent luck. `sort_fixture.h` flushes before `setFileTime`; keep that
+  order in any new fixture.
 - Any performance measurement in the sandbox is a smoke number on a locally built
   static Qt, not an Omarchy measurement. Label it as such.
 
@@ -189,3 +293,43 @@ Minimum bar before reporting completion:
   `QT_QPA_PLATFORM=offscreen` with a disposable temporary tree;
 - honest statement of what remains unverified: desktop UI, Wayland, Omarchy packaging,
   locale collation, and real-filesystem behavior.
+
+### Verification results (2026-12-08)
+
+Environment A — static Qt 6.5.3 built from `qtbase-6.5.3` with `-no-icu` (recipe in
+`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment";
+`/tmp` does not persist, so everything below was rebuilt and re-run for this slice):
+
+- configure + build: **no warnings** under `-Wall -Wextra -Wpedantic`;
+- `ctest --test-dir /tmp/proto-build --output-on-failure`:
+  - `deterministic-order` **pass**
+  - `name-order-proxy` **pass**
+  - `sort-parity` **pass** (11 cases, including the live `QFileSystemModel` e2e)
+  - `sort-parity-view` **pass** (`QT_QPA_PLATFORM=offscreen`, header-driven
+    `sortByColumn` through a real `QTableView`)
+  - `name-comparison` **aborts** — `Case insensitive sorting unsupported in the posix
+    collation implementation` (`cmp("A","a") == 0` fails). This is the documented
+    `-no-icu` environment limitation from the name slice, not a regression: the test
+    is unchanged from the previous commit.
+
+Environment B — ICU-enabled Qt 6.5.3 runtime from the `PySide6-Essentials==6.5.3`
+wheel (`libicu*.so.56` present), test sources re-linked against it with the same
+6.5.3 headers (moc from the static build). Because the sandbox has no GUI system
+libraries, `libEGL.so.1`/`libGL.so.1`/`libxkbcommon.so.0`/`libdbus-1.so.3` were
+satisfied with symbol-complete no-op stub `.so` files; those code paths are never
+reached by these tests (no GL/X11 session, offscreen platform only). Results —
+**all five pass**:
+
+- `deterministic-order` exit 0
+- `name-comparison` exit 0 (the ICU re-check of the environment-limited test above)
+- `name-order-proxy` exit 0
+- `sort-parity` exit 0
+- `sort-parity-view` exit 0 (offscreen plugin from the wheel)
+
+Still unverified and **not claimed**: the desktop (non-offscreen) UI, Wayland
+behavior, Omarchy packaging, non-UTF-8/real user locales beyond the `C`/`C.UTF-8`
+locale exercised here (numeric-run collation warnings appear under the posix
+fallback but the collation-independent assertions hold in both environments), and
+performance on real user-scale directories. Windows classification mappings
+(`.lnk`/`.url`, archives, reparse points) are documented from reference source, not
+executed — there is no Windows environment in the sandbox.

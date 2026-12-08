@@ -2,19 +2,28 @@
 #include "name_order_proxy_model.h"
 
 #include "deterministic_order.h"
+#include "item_classification.h"
 
 namespace files::core {
 namespace {
-// Only the Details view's Name column has reference-derived ordering. Keeping
-// the check in one place makes it explicit that nothing else is migrated.
+// The Details view's four columns. Name, Size, and Date modified are ranked
+// by this proxy; Type keeps the source model's own sorting (D1).
 constexpr int nameColumn = 0;
+constexpr int sizeColumn = 1;
+constexpr int dateColumn = 3;
 }
 
 NameOrderProxyModel::NameOrderProxyModel(QObject *parent) : QSortFilterProxyModel(parent)
 {
-    // Qt's own dynamic sorting compares names directly, which is precisely what
-    // this class exists to avoid. The cache below is maintained instead.
+    // Qt's own dynamic sorting compares cell values directly, which is
+    // precisely what this class exists to avoid. The cache below is
+    // maintained instead.
     setDynamicSortFilter(false);
+}
+
+bool NameOrderProxyModel::isMigratedColumn(int column)
+{
+    return column == nameColumn || column == sizeColumn || column == dateColumn;
 }
 
 void NameOrderProxyModel::setNameProviders(NameProvider nameProvider,
@@ -22,6 +31,15 @@ void NameOrderProxyModel::setNameProviders(NameProvider nameProvider,
 {
     m_nameProvider = std::move(nameProvider);
     m_directoryProvider = std::move(directoryProvider);
+    invalidateAllLevels();
+    resync();
+}
+
+void NameOrderProxyModel::setSortKeyProviders(SizeProvider sizeProvider,
+                                              ModifiedProvider modifiedProvider)
+{
+    m_sizeProvider = std::move(sizeProvider);
+    m_modifiedProvider = std::move(modifiedProvider);
     invalidateAllLevels();
     resync();
 }
@@ -50,23 +68,82 @@ NameOrderProxyModel::Level NameOrderProxyModel::buildLevel(const QModelIndex &so
         return level;
 
     QVector<QString> names;
-    QVector<bool> directories;
+    QVector<bool> directoryEntries; // raw classification from the provider
+    QVector<bool> grouping;         // reference grouping key, as the core wants it
     names.reserve(count);
-    directories.reserve(count);
+    directoryEntries.reserve(count);
+    grouping.reserve(count);
     for (int row = 0; row < count; ++row) {
         const QModelIndex index = sourceModel()->index(row, nameColumn, sourceParent);
         names.append(nameAt(index));
-        directories.append(isDirectoryAt(index));
+        const bool isDirectory = isDirectoryAt(index);
+        directoryEntries.append(isDirectory);
+        // The core's flag means "sorts first"; the reference's OrderBy()
+        // places its key's false first, so the two are complementary. The
+        // defaults (no settings UI in this slice) keep folders first in both
+        // sort directions — see item_classification.h for the Linux mapping.
+        grouping.append(!prioritizeFilesOrFolders(isDirectory));
+    }
+
+    // Column keys for the migrated columns: raw properties only, never the
+    // localized display cells. Filled lazily for the active column so the
+    // Name path allocates nothing new.
+    QVector<qint64> sizes;
+    QVector<QDateTime> modifiedTimes;
+    if (m_activeColumn == sizeColumn) {
+        sizes.reserve(count);
+        for (int row = 0; row < count; ++row) {
+            // Reference: folders report FileSizeBytes = 0 (the folder branch
+            // of Win32StorageEnumerator.cs); a folder's real size is filled in
+            // only on demand. Directories are therefore pinned to 0 here.
+            // QFileSystemModel would otherwise report the directory inode's
+            // own size (e.g. 4096), which would order the folder group by
+            // inode size instead of by name. The provider is consulted for
+            // files only, so an empty Size display string can never become a
+            // key by accident.
+            const bool pinToZero = directoryEntries[row] || !m_sizeProvider;
+            sizes.append(pinToZero
+                ? qint64(0)
+                : m_sizeProvider(sourceModel()->index(row, nameColumn, sourceParent)));
+        }
+    } else if (m_activeColumn == dateColumn) {
+        modifiedTimes.reserve(count);
+        for (int row = 0; row < count; ++row) {
+            // Reference: ItemDateModifiedReal, a DateTimeOffset — the folder's
+            // real timestamp is used, unlike Size no special case applies.
+            modifiedTimes.append(m_modifiedProvider
+                ? m_modifiedProvider(sourceModel()->index(row, nameColumn, sourceParent))
+                : QDateTime());
+        }
     }
 
     // Directories first in both directions: the core applies the grouping and
-    // only reverses names, so descending cannot flip the groups.
+    // only reverses the order inside each group, so descending cannot flip
+    // the groups (B4).
     const bool descending = m_requestedOrder == Qt::DescendingOrder;
     const std::vector<std::size_t> order = deterministicNameOrder(
         names.size(),
         [&](auto a, auto b) { return QString::compare(names[a], names[b], Qt::CaseSensitive); },
-        [&](auto a, auto b) { return m_comparison.compare(names[a], names[b]); },
-        [&](auto a) { return static_cast<bool>(directories[a]); },
+        [&](auto a, auto b) -> int {
+            // Inside each group the primary key is the active column's value
+            // for the migrated columns, and the tie-break is always the
+            // reference's natural name comparison (D3: one ordering
+            // implementation). The core then falls back to the exact name for
+            // determinism when both compare equal (D5). Qt applies the
+            // requested direction to this result; the grouping flag above is
+            // never reversed.
+            if (m_activeColumn == sizeColumn) {
+                if (sizes[a] != sizes[b])
+                    return sizes[a] < sizes[b] ? -1 : 1;
+            } else if (m_activeColumn == dateColumn) {
+                if (modifiedTimes[a] < modifiedTimes[b])
+                    return -1;
+                if (modifiedTimes[b] < modifiedTimes[a])
+                    return 1;
+            }
+            return m_comparison.compare(names[a], names[b]);
+        },
+        [&](auto a) { return grouping[a]; },
         descending);
 
     level.rowOfRank.resize(static_cast<int>(order.size()));
@@ -122,13 +199,13 @@ void NameOrderProxyModel::resync()
     if (!sourceModel() || m_activeColumn < 0)
         return;
 
-    if (m_activeColumn == nameColumn) {
+    if (isMigratedColumn(m_activeColumn)) {
         // Ranks were dropped; this re-ranks and re-sorts the proxy in a batch.
-        QSortFilterProxyModel::sort(nameColumn, Qt::AscendingOrder);
+        QSortFilterProxyModel::sort(m_activeColumn, Qt::AscendingOrder);
         return;
     }
 
-    // Non-name columns keep the source model's own order and sorting.
+    // The Type column keeps the source model's own order and sorting.
     QSortFilterProxyModel::sort(-1, Qt::AscendingOrder);
 }
 
@@ -146,12 +223,20 @@ void NameOrderProxyModel::connectSource()
     connect(sourceModel(), &QAbstractItemModel::layoutChanged, this, [this]() { invalidateAllLevels(); resync(); });
     connect(sourceModel(), &QAbstractItemModel::modelReset, this, [this]() { invalidateAllLevels(); resync(); });
 
-    // A rename arrives as dataChanged on the name column. QFileSystemModel also
-    // emits dataChanged for size and timestamp updates, which cannot affect the
-    // name ranking and are ignored here.
+    // The name is a tie-break of every migrated column, so a change there
+    // always re-ranks. For the active non-name column its own key participates
+    // in the order (D4), which covers QFileSystemModel's asynchronous
+    // size/timestamp population: a change to a column that participates in
+    // neither the tie-break nor the active key — a Size update while sorting
+    // by Name — cannot change the order and is ignored.
     connect(sourceModel(), &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &) {
-                if (topLeft.column() > nameColumn || bottomRight.column() < nameColumn)
+                const bool touchesName =
+                    topLeft.column() <= nameColumn && bottomRight.column() >= nameColumn;
+                const bool touchesActiveKey =
+                    m_activeColumn > nameColumn &&
+                    topLeft.column() <= m_activeColumn && bottomRight.column() >= m_activeColumn;
+                if (!touchesName && !touchesActiveKey)
                     return;
                 invalidateAllLevels();
                 resync();
@@ -176,26 +261,25 @@ void NameOrderProxyModel::setSourceModel(QAbstractItemModel *sourceModel)
 
 void NameOrderProxyModel::sort(int column, Qt::SortOrder order)
 {
-    // The Details header never asks for "no sort"; it starts on the name column
-    // and only ever switches between the four columns.
+    // The Details header never asks for "no sort"; it starts on the name
+    // column and only ever switches between the four columns.
     if (column < 0)
         return;
 
     m_activeColumn = column;
+    m_requestedOrder = order;
+    invalidateAllLevels();
 
-    if (column == nameColumn) {
-        m_requestedOrder = order;
-        invalidateAllLevels();
-        // Qt is always asked to sort the name column ascending; the requested
-        // direction is already encoded in the ranks.
-        QSortFilterProxyModel::sort(nameColumn, Qt::AscendingOrder);
+    if (isMigratedColumn(column)) {
+        // Qt is always asked to sort the migrated column ascending; the
+        // requested direction is already encoded in the ranks.
+        QSortFilterProxyModel::sort(column, Qt::AscendingOrder);
         return;
     }
 
-    invalidateAllLevels();
-    // Other columns are not migrated: the source model sorts itself exactly as
-    // it did when it was assigned to the view directly, and this proxy keeps
-    // mirroring the source order.
+    // The Type column is not migrated: the source model sorts itself exactly
+    // as it did when it was assigned to the view directly, and this proxy
+    // keeps mirroring the source order.
     if (auto *source = sourceModel()) {
         if (source->columnCount() > column)
             source->sort(column, order);
@@ -205,7 +289,7 @@ void NameOrderProxyModel::sort(int column, Qt::SortOrder order)
 
 bool NameOrderProxyModel::lessThan(const QModelIndex &sourceLeft, const QModelIndex &sourceRight) const
 {
-    if (m_activeColumn != nameColumn)
+    if (!isMigratedColumn(m_activeColumn))
         return QSortFilterProxyModel::lessThan(sourceLeft, sourceRight);
 
     const Level *level = levelFor(sourceLeft.parent());

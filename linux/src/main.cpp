@@ -42,8 +42,9 @@
 
 namespace {
 
-// Name sorting goes through the reference-derived batch ordering instead of
-// Qt's own comparator; other columns keep Qt's file-system-model sorting.
+// Name, Size, and Date modified sorting go through the reference-derived
+// batch ordering instead of Qt's own comparator; the Type column keeps Qt's
+// file-system-model sorting.
 
 bool createTemporaryFixture(const QString &rootPath, QString *error)
 {
@@ -69,6 +70,13 @@ bool createTemporaryFixture(const QString &rootPath, QString *error)
         const QByteArray contents((i % 64) * 64, static_cast<char>('a' + (i % 26)));
         if (file.write(contents) != contents.size()) {
             *error = QObject::tr("Could not write fixture file: %1").arg(file.fileName());
+            return false;
+        }
+        // Flush before setting the time: a buffered write reaches the kernel
+        // at close(), which would otherwise overwrite the timestamp just set
+        // and leave every fixture file with essentially the same mtime.
+        if (!file.flush()) {
+            *error = QObject::tr("Could not flush fixture file: %1").arg(file.fileName());
             return false;
         }
         if (!file.setFileTime(now.addSecs(-i * 60), QFileDevice::FileModificationTime)) {
@@ -163,11 +171,19 @@ public:
         m_proxy->setNameProviders(
             [this](const QModelIndex &index) { return m_model->fileName(index); },
             [this](const QModelIndex &index) { return m_model->isDir(index); });
+        // Sort keys come from raw file properties, never from the localized
+        // Size/Date display cells. Directories are pinned to size 0 inside the
+        // core (the reference reports FileSizeBytes = 0 for folders), so the
+        // size provider is only consulted for file entries.
+        m_proxy->setSortKeyProviders(
+            [this](const QModelIndex &index) { return m_model->fileInfo(index).size(); },
+            [this](const QModelIndex &index) { return m_model->lastModified(index); });
         m_proxy->setSourceModel(m_model);
 
         // QFileSystemModel's rename keeps the node where it is, emits only
         // fileRenamed, and its own sort() returns early when the column and
         // order are unchanged, so the view must trigger the re-rank itself.
+        // A rename also changes the name tie-break used by Size/Date sorting.
         connect(m_model, &QFileSystemModel::fileRenamed, m_proxy,
                 &files::core::NameOrderProxyModel::handleNamesChanged);
 

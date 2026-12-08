@@ -6,6 +6,7 @@
 // touching any file on disk, so no user data is involved.
 
 #include <QAbstractItemModel>
+#include <QDateTime>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -20,8 +21,20 @@ public:
     struct Node {
         QString name;
         bool directory = false;
+        qint64 size = 0;
+        QDateTime modified;
         Node *parent = nullptr;
         std::vector<std::unique_ptr<Node>> children;
+    };
+
+    // One entry with its raw sort keys. The keys mirror what the view wires
+    // to QFileSystemModel (file size in bytes, last-modified timestamp) and
+    // are never derived from display strings.
+    struct Entry {
+        QString name;
+        bool directory = false;
+        qint64 size = 0;
+        QDateTime modified;
     };
 
     explicit FakeEntryModel(QObject *parent = nullptr) : QAbstractItemModel(parent)
@@ -36,10 +49,32 @@ public:
     // must treat this as a fresh model.
     void setTree(const QStringList &names, const QVector<bool> &directories)
     {
+        QVector<Entry> entries;
+        entries.reserve(names.size());
+        for (int i = 0; i < names.size(); ++i) {
+            Entry entry;
+            entry.name = names.at(i);
+            entry.directory = i < directories.size() ? directories.at(i) : false;
+            entries.append(entry);
+        }
+        setEntries(entries);
+    }
+
+    // Builds the whole tree with raw sort keys attached.
+    void setEntries(const QVector<Entry> &entries)
+    {
         beginResetModel();
         m_root = std::make_unique<Node>();
         m_root->name = QStringLiteral("<root>");
-        appendChildren(m_root.get(), names, directories);
+        for (const Entry &entry : entries) {
+            auto child = std::make_unique<Node>();
+            child->name = entry.name;
+            child->directory = entry.directory;
+            child->size = entry.size;
+            child->modified = entry.modified;
+            child->parent = m_root.get();
+            m_root->children.push_back(std::move(child));
+        }
         endResetModel();
     }
 
@@ -133,6 +168,10 @@ public:
         if (role == Qt::DisplayRole || role == Qt::EditRole) {
             if (index.column() == 0)
                 return node->name;
+            if (index.column() == 1)
+                return node->size;
+            if (index.column() == 3)
+                return node->modified;
             return QStringLiteral("%1-%2").arg(node->name).arg(index.column());
         }
         return QVariant();
@@ -163,6 +202,39 @@ public:
         return index.isValid() && nodeFromIndex(index)->directory;
     }
 
+    qint64 sizeAt(const QModelIndex &index) const
+    {
+        return index.isValid() ? nodeFromIndex(index)->size : 0;
+    }
+
+    QDateTime modifiedAt(const QModelIndex &index) const
+    {
+        return index.isValid() ? nodeFromIndex(index)->modified : QDateTime();
+    }
+
+    // Updates one raw sort key and reports it the way QFileSystemModel does:
+    // as dataChanged on that key's own column. Sorting must re-rank from this
+    // signal alone, because size and timestamp population is asynchronous.
+    void setSize(const QModelIndex &index, qint64 size)
+    {
+        if (!index.isValid())
+            return;
+        Node *node = nodeFromIndex(index);
+        node->size = size;
+        const QModelIndex changed = this->index(index.row(), 1, index.parent());
+        emit dataChanged(changed, changed, {Qt::DisplayRole, Qt::EditRole});
+    }
+
+    void setModified(const QModelIndex &index, const QDateTime &modified)
+    {
+        if (!index.isValid())
+            return;
+        Node *node = nodeFromIndex(index);
+        node->modified = modified;
+        const QModelIndex changed = this->index(index.row(), 3, index.parent());
+        emit dataChanged(changed, changed, {Qt::DisplayRole, Qt::EditRole});
+    }
+
     QStringList childNames(const QModelIndex &parentIndex = QModelIndex()) const
     {
         QStringList names;
@@ -172,17 +244,6 @@ public:
     }
 
 private:
-    void appendChildren(Node *parent, const QStringList &names, const QVector<bool> &directories)
-    {
-        for (int i = 0; i < names.size(); ++i) {
-            auto child = std::make_unique<Node>();
-            child->name = names.at(i);
-            child->directory = i < directories.size() ? directories.at(i) : false;
-            child->parent = parent;
-            parent->children.push_back(std::move(child));
-        }
-    }
-
     Node *nodeFromIndex(const QModelIndex &index) const
     {
         if (!index.isValid())

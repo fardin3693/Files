@@ -10,7 +10,7 @@
 - Omnibar path field (Ctrl+L, Enter navigates within the fixture)
 - Pinned sidebar entries for the fixture root and two fixture directories
 - `QFileSystemModel` + `QTableView` Details columns (name, size, type, modified), sorting, multi-select, F2 rename
-- Sort by Name uses the reference-derived batch ordering (`NameOrderProxyModel`) and keeps directories first in both directions; Size, Type, and Date modified keep Qt's own file-system-model sorting
+- Sorting (Name, Size, Date modified) uses the reference-derived batch ordering (`NameOrderProxyModel`): byte/timestamp keys from `QFileSystemModel::fileInfo()`, natural name tie-break, directories first in both directions; Type keeps Qt's file-system-model sorting (documented gap)
 - Delete key asks for confirmation and uses Qt's freedesktop trash implementation (`QFile::moveToTrash`); if trash is unavailable it reports the failure and **never falls back to permanent deletion**
 - Status bar with the active folder path; system Qt style/palette (not yet parity themed)
 - Keyboard navigation via Qt's table/list focus and arrow behavior; Alt+Up moves to parent within the fixture
@@ -47,7 +47,7 @@ pacman -Q qt6-base qt6-wayland cmake
 
 - [ ] Builds on Arch/Omarchy and launches on Hyprland/Wayland
 - [ ] Generated 1,000-item fixture scrolls without jank
-- [ ] Name, size, and modified-date sorting work (Name/Sort ordering logic exercised headlessly; the interactive column-switch check is still open)
+- [ ] Name, size, and modified-date sorting work (ordering logic for all three columns is exercised headlessly by the `sort-parity`/`sort-parity-view` tests; the interactive column-switch check on Omarchy is still open)
 - [ ] Keyboard-only paths work (Tab, arrows, Ctrl+L/T/W, Ctrl+1..9, Alt+Up, F2, Delete)
 - [ ] AT-SPI labels can be inspected on Omarchy
 - [ ] Reference screenshots and interaction notes are recorded against the Windows baseline (`docs/OMARCHY-BASELINE-INVENTORY.md` §10)
@@ -79,30 +79,41 @@ Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/sugge
   Keyboard paths, trash, and visual behavior still need the deferred Omarchy
   check. No personal files were accessed.
 
-## Module 3 name sorting
+## Module 3 sorting (name and non-name parity)
 
 The reference-derived name comparison and the deterministic batch ordering are
 in `src/core/`. `NameOrderProxyModel` sits between `SafeFileSystemModel` and the
 `QTableView`:
 
-- each directory level is ranked in one batch by `deterministicNameOrder`, so
+- every directory level is ranked in one batch by `deterministicNameOrder`, so
   the reference comparison is never given to a sorting algorithm;
-- the proxy compares only precomputed ranks, and always asks Qt to sort the Name
-  column ascending, because Qt encodes descending by swapping `lessThan`
-  arguments;
-- Size, Type, and Date modified are forwarded to the file-system model exactly
-  as before, so those columns are unchanged;
+- Name ranks by the natural comparison; Size and Date modified rank by raw
+  `fileInfo().size()` bytes and `lastModified()` timestamps (never display
+  strings); column ties fall through to the same natural name ordering — one
+  ordering implementation for all migrated columns;
+- the proxy compares only precomputed ranks, and always asks Qt to sort the
+  active column ascending, because Qt encodes descending by swapping `lessThan`
+  arguments; descending reverses the rank keys and name tie-break, never the
+  directory grouping (directories first in both directions, hard-coded defaults
+  in `src/core/item_classification.h`);
+- Type (and unknown columns) still forward to `QFileSystemModel::sort()` and
+  mirror source order, because the reference's `ItemType` is a localized
+  extension-derived label — a documented gap;
 - inserts, removals, renames, layout changes, and model resets invalidate the
-  ranks, and `QFileSystemModel::fileRenamed` is wired to the proxy because the
+  ranks, `dataChanged` re-ranks when it touches column 0 or the active key
+  column, and `QFileSystemModel::fileRenamed` is wired to the proxy because the
   model's rename path emits no `dataChanged`.
 
-See `docs/OMARCHY-NAME-SORT-SLICE.md` for the acceptance checklist, its results,
-documented differences, and what remains unverified.
+See `docs/OMARCHY-NAME-SORT-SLICE.md` for the name slice's acceptance checklist
+and `docs/OMARCHY-SORT-PARITY-SLICE.md` for the sort-parity slice's recorded
+decisions, B1–B10 results, verification matrix, and what remains unverified.
 
-**Known gap, next slice:** Size, Type, and Date modified still use Qt's own
-sorting. The reference groups directories first for those columns too, and breaks
-ties by natural name; Qt does neither. `docs/OMARCHY-SORT-PARITY-SLICE.md` defines
-that work.
+**Remaining gaps:** Type column ordering (locale-dependent label order, not the
+reference's `ItemType` semantics), the reference's `SortOptions` surface
+(user-facing grouping toggles, extra sort options — no settings UI by design),
+and Windows-only classifications (`.lnk`/`.url`, archive containers, reparse-point
+shortcuts), which belong to the archives/integrations module. All are listed in
+`docs/OMARCHY-SORT-PARITY-SLICE.md` (B7).
 
 To run the focused tests:
 

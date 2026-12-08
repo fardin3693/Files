@@ -35,16 +35,18 @@ The first task is the baseline inventory. Do not skip directly to app-shell impl
 |---|---|---|
 | 1. Baseline inventory | Done (documentation only) | `docs/OMARCHY-BASELINE-INVENTORY.md` |
 | 2. Architecture decision | Done — **C++17 + Qt6 Widgets, Omarchy only** | `docs/OMARCHY-ARCHITECTURE-DECISION.md` |
-| 3. Core behavior | In progress — name ordering done; remaining sort modes open | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
+| 3. Core behavior | In progress — name ordering **and** non-name sort parity (Size/Date keys, name tie-break, classification) done; Type column and `SortOptions` remain as documented gaps | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
 | 4. Filesystem foundation | Not started | — |
 | 5. Settings and persistence | Not started | — |
 | 6. Desktop integrations | Not started | — |
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
-**Next task: Module 3 continuation — sort parity for the non-name columns and reference
-item classification.** Defined in `docs/OMARCHY-SORT-PARITY-SLICE.md`. Do not start
-Module 4 or a new presentation module before that slice is reviewed.
+**Module 3 continuation (sort parity) is implemented.** Decisions, the B1–B10
+checklist results, and the verification matrix (static `-no-icu` Qt plus an
+ICU-enabled re-check) are recorded in `docs/OMARCHY-SORT-PARITY-SLICE.md`. The
+existing gate stands: review that slice before starting Module 4 or a new
+presentation module.
 
 Cross-cutting debt that must be paid before release, and should not be silently
 absorbed into an unrelated module:

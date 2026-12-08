@@ -165,13 +165,21 @@ bool isDirectoryPath(const QString &path)
 
 bool existsFollow(const QString &path)
 {
-    // QFileInfo::exists() follows the link; the static form uses lstat.
+    // QFileInfo::exists() follows symlinks via stat(2).
     return !path.isEmpty() && QFileInfo(path).exists();
 }
 
 bool existsNoFollow(const QString &path)
 {
-    return !path.isEmpty() && QFileInfo::exists(path);
+    // NOTE: QFileInfo::exists(path) also follows symlinks in Qt 6
+    // (`QFileSystemEngine::fillMetaData(..., ExistsAttribute)` omits LinkType
+    // and therefore runs stat(2), returning false for a broken symlink!).
+    // Use raw lstat(2) so broken symlinks report true as documented in
+    // entry_metadata.h.
+    if (path.isEmpty())
+        return false;
+    struct stat st {};
+    return ::lstat(QFile::encodeName(path).constData(), &st) == 0;
 }
 
 QString canonicalPath(const QString &path)

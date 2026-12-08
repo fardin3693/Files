@@ -1,224 +1,250 @@
 # Handoff prompt — next migration agent
 
-> Purpose: a self-contained prompt for the next AI agent session continuing the
-> Omarchy migration. Give this file (or the text below the rule) to the new
-> agent as its opening instruction, together with whatever branch note the
-> session supplies. Update this file whenever the handoff changes.
+> Purpose: self-contained opening prompt for the next AI agent session
+> continuing the Omarchy Linux migration. Pass the text below the horizontal
+> rule to the next agent together with whatever branch note the session
+> supplies. Keep this file updated at the end of every slice.
 >
-> Last updated: 2026-12-08, after Module 4 slice 1 (`8a66e36`, PR #8).
+> Last updated: 2026-12-08, after Module 4 slice 2 (safe file operations, PR #9).
 
 ---
 
 You are the next agent on the **Files → Omarchy Linux migration**: a staged,
-modular migration of the Files file manager (a Windows/.NET WinUI 3 reference
-app in `src/`) to **Omarchy Linux** with **C++17 + Qt6 Widgets** (decided in
-Module 2; do not re-open that decision). Work one bounded slice at a time. The
-prototype in `linux/` must stay runnable and warning-free after every change.
-The reference app in `src/` is the behavioral and visual specification and must
-remain untouched.
+modular migration of the Files file manager (Windows/.NET WinUI 3 reference app
+in `src/`) to **Omarchy Linux** using **C++17 + Qt6 Widgets** (decided in
+Module 2; do not re-open that decision). Work one bounded slice at a time. Keep
+`linux/` runnable and warning-free (`-Wall -Wextra -Wpedantic`) after every
+change, and keep `src/` completely untouched.
 
 ## Read first (in this order)
 
-1. `AGENTS.md` — repository-wide standing rules. Non-negotiable.
-2. `docs/OMARCHY-MIGRATION.md` — the 8-module plan, parity gate, current stage,
-   and the remaining-work table.
-3. `docs/OMARCHY-FS-FOUNDATION-SLICE.md` — the most recent slice (Module 4
-   slice 1: paths, metadata, enumeration) plus, in §0, the completed step-0
-   review of the sort-parity slice. Its decisions D-1..D-6 are load-bearing for
-   every later filesystem slice.
-4. `docs/OMARCHY-ARCHITECTURE-DECISION.md` — stack decision, layering (§4),
+1. `AGENTS.md` — repository-wide standing rules and invariants. Non-negotiable.
+2. `docs/OMARCHY-MIGRATION.md` — 8-module plan, parity gate, current stage, and
+   remaining-work table.
+3. `docs/OMARCHY-FS-OPERATIONS-SLICE.md` — most recent slice (Module 4 slice 2:
+   safe copy, move/rename, trash vs permanent delete, conflict policies,
+   cancellation, containment) plus §0's step-0 review of slice 1 (including the
+   `existsNoFollow` `lstat(2)` fix).
+4. `docs/OMARCHY-FS-FOUNDATION-SLICE.md` — Module 4 slice 1 (paths, metadata,
+   enumeration, error taxonomy). Decisions D-1..D-6 in both slice 1 and slice 2
+   are load-bearing for every later filesystem slice.
+5. `docs/OMARCHY-ARCHITECTURE-DECISION.md` — stack decision, layering (§4), and
    desktop-integration fallbacks (§5).
-5. `docs/OMARCHY-BASELINE-INVENTORY.md` — the Module 1 reference inventory:
-   screens, 174 actions, 12 settings pages, 16 dialogs, the Windows-specific
-   surface (§8), and the Windows assumptions that must not carry over (§9).
-6. `docs/OMARCHY-SORT-PARITY-SLICE.md` — Module 3 sort parity: decisions,
-   B1–B10 results, verification matrix.
-7. `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification
-   environment" — the toolchain recipe. Reuse it verbatim.
-8. `linux/README.md` — prototype scope, safety boundary, current status.
+6. `docs/OMARCHY-BASELINE-INVENTORY.md` — Module 1 reference inventory:
+   screens, 174 actions, 12 settings pages, 16 dialogs, Windows-specific
+   surface (§8), and Windows assumptions that must not carry over (§9).
+7. `docs/OMARCHY-SORT-PARITY-SLICE.md` & `docs/OMARCHY-NAME-SORT-SLICE.md`
+   (especially §"Reproducing the verification environment" for the exact `/tmp`
+   Qt 6.5.3 build recipe).
+8. `linux/README.md` — prototype scope, sandbox safety boundary, and current
+   verification status.
 
-Trust the branch note in your session message for the branch name and status;
-do all work on that branch only (commit to it, push only it).
+Trust the branch note in your session message for the active branch name and
+status; do all git work on that branch only (commit to it, push only it).
 
-## Current status (as of 2026-12-08, `main` @ `a32ab1e`, branch head `8a66e36`)
+## Current status
 
 - **Done:** Module 1 (baseline inventory), Module 2 (architecture decision).
-- **Nearly done:** Module 3 core behavior — name ordering, Size/Date modified
-  ordering, and reference item classification, all tested. Two documented gaps
-  are deliberately deferred: the Type column (needs the archives/
-  classification work) and the `SortOptions` user toggles (need settings). Do
-  not reopen them.
-- **In progress:** Module 4 — **slice 1 done**: `linux/src/fs/` provides Linux
-  path semantics, entry metadata, and directory enumeration with structured
-  errors. It is tested headlessly and **not wired into the shell**. Decisions,
-  B1–B7 results, and the step-0 review are in
-  `docs/OMARCHY-FS-FOUNDATION-SLICE.md`.
-- **Started:** Module 7 — shell slice only (`linux/src/main.cpp`: tabs, omnibar,
-  pinned sidebar, Details view with sorting, multi-select, F2 rename, trash,
-  basic keyboard nav). It still uses `QFileSystemModel` and none of `src/fs/`.
-- **Not started:** Modules 5, 6, 8; Module 4 slices 2+.
-- **Deferred by user instruction:** all desktop/Wayland/Omarchy verification
-  until after the full migration. Every UI claim stays unverified until then;
-  say so explicitly. Never present a partial migration as feature-complete.
+- **Nearly done:** Module 3 core behavior — natural Name ordering, Size/Date
+  modified ordering, and reference item classification (`deterministic-order`,
+  `name-comparison`, `name-order-proxy`, `sort-parity`, `sort-parity-view`).
+  Two documented gaps remain intentionally deferred: Type column ordering
+  (blocked on archives/MIME classification) and `SortOptions` user toggles
+  (blocked on settings). Do not reopen them here.
+- **In progress:** Module 4 (`linux/src/fs/`, `files-fs-foundation` static Qt
+  Core library, **not yet wired into the shell**):
+  - **Slice 1 done:** `path_semantics.{h,cpp}`, `entry_metadata.{h,cpp}`,
+    `directory_enumeration.{h,cpp}` (`fs-foundation` CTest).
+  - **Slice 2 done:** `file_operations.{h,cpp}` — copy, move/rename with
+    `RENAME_NOREPLACE` + `EXDEV` copy-then-delete fallback, separate
+    `trashItems` vs `deleteItemsPermanently`, conflict policies (`Fail`,
+    `Skip`, `Overwrite`, `Rename`), cooperative cancellation + partial-cleanup
+    reporting, and symlink-aware `sandboxRoot` containment (`fs-operations`
+    CTest).
+  - **Next:** Slice 3 (filesystem watching + mounts/volumes), followed by
+    Slice 4 (wiring `files-fs-foundation` into `linux/src/main.cpp`).
+- **Started:** Module 7 — prototype shell slice (`linux/src/main.cpp`), still
+  backed by `QFileSystemModel`.
+- **Not started:** Modules 5, 6, 8.
+- **Deferred by user instruction:** all desktop/Hyprland/Wayland/Omarchy
+  execution until after the full migration. State unverified items plainly in
+  every slice doc; never present a partial migration as feature-complete.
 
-## Standing rules that matter most (full text in AGENTS.md)
+## Key invariants to preserve (full rules in `AGENTS.md`)
 
-- Preserve the reference UI/UX and feature set; do not redesign, simplify,
-  remove, or silently alter features. `src/` stays intact.
-- Never hand the cyclic `NameComparison` to `std::sort`, `lessThan`, or any Qt
-  sorting API — only inside the batch ordering core. Size/Date rank through that
-  same core with raw byte/timestamp keys (never display strings); Type mirrors
-  `QFileSystemModel::sort()`.
-- View-facing indexes stay on the proxy; model calls use source indexes.
-- **Filesystem rules are now load-bearing** (Module 4 slice 1): `/`-only
-  separators, case-sensitive byte-exact path comparison, no drive
-  roots/ADS/`.lnk` assumptions, directories report size 0, a symlink keeps its
-  own `lstat` size and is classified by its target, broken symlinks are
-  **listed** (not hidden), hidden entries are reported and never filtered by the
-  layer, an unreadable directory is a typed error and never an empty list, and a
-  per-entry failure never aborts a listing. Ask "will this work for this
-  process" with `access(2)`; report the entry's own permissions from `lstat`
-  mode bits. Never reintroduce `QFileInfo::isReadable()` as permission reporting.
-- Tests only against in-memory models or disposable `QTemporaryDir` fixtures;
-  never a real home directory. Register Qt tests with CTest in
-  `linux/CMakeLists.txt` and keep them headless (`QCoreApplication`;
-  `QT_QPA_PLATFORM=offscreen` for widget tests).
-- Warning-free builds with `-Wall -Wextra -Wpedantic`. A clean compile alone is
-  not completion: user-facing modules need tests and parity evidence.
-- No settings UI. Keep `linux/src/main.cpp` a working shell slice.
-- Report unverified items honestly. `/tmp` does not persist between sessions:
-  rebuild the toolchain and re-run every check; never cite an earlier session's
-  numbers for new code.
+- `src/` stays untouched; `linux/src/main.cpp` stays a working shell slice.
+- Never pass cyclic `NameComparison` to `std::sort`, `lessThan`, or Qt sorting
+  APIs; view indexes stay on the proxy and model calls stay on source indexes.
+- In `linux/src/fs/`: `/`-only separators; case-sensitive byte-exact paths;
+  directories report size `0`; symlinks keep their `lstat` size and classify by
+  target; broken symlinks are listed (`SymlinkState::Broken`); dotfiles are
+  reported, never filtered; unreadable directories return typed errors, never
+  empty lists; per-entry errors never abort listings or batches; use
+  `access(2)` for process capability and `lstat(2)` `st_mode` for permission
+  reporting; use `files::fs::existsNoFollow()` (`::lstat(2)`), never
+  `QFileInfo::exists(path)`; never silently overwrite (`ConflictPolicy::Fail`
+  default); never dereference symlinks on copy/delete; pre-flight freedesktop
+  Trash before `QFile::moveToTrash` and never fall back from failed trash to
+  permanent deletion.
+- Test **only** on in-memory models, synthetic text fixtures, or disposable
+  `QTemporaryDir` trees (`/tmp`, `/dev/shm`); never touch a real home directory
+  or real user Trash.
 
-## Environment (must be rebuilt every session)
+## Environment rebuild (required every session — `/tmp` is ephemeral)
 
-The sandbox has no Qt6/CMake in its base image and `/tmp` is wiped between
-sessions. Full recipe (commands, flags, and the traps that cost time) is in
-`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment".
-Summary:
+Follow `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification
+environment":
 
-1. `python3 -m venv /tmp/toolsvenv && /tmp/toolsvenv/bin/pip install cmake ninja`.
-2. Download the pinned `qtbase` 6.5.3 tarball from `codeload.github.com`, build
-   **static, `-no-icu`**, install to `/tmp/qtwidgets-install` (~15–20 min).
-3. Build and test:
+1. `python3 -m venv /tmp/toolsvenv && /tmp/toolsvenv/bin/pip install cmake ninja`
+2. Download pinned `qtbase` `v6.5.3` from `codeload.github.com`, configure and
+   build **static, `-no-icu`**, install to `/tmp/qtwidgets-install`.
+3. Configure, build, and run CTest:
+   ```bash
+   export PATH=/tmp/toolsvenv/bin:$PATH
+   cmake -S linux -B /tmp/proto-build -DCMAKE_BUILD_TYPE=Release \
+         -DCMAKE_PREFIX_PATH=/tmp/qtwidgets-install
+   cmake --build /tmp/proto-build -j2
+   ctest --test-dir /tmp/proto-build --output-on-failure
+   ```
+   Expected baseline: **6/7 green** (`deterministic-order`, `fs-foundation`,
+   `fs-operations`, `name-order-proxy`, `sort-parity`, `sort-parity-view` pass;
+   `name-comparison` aborts solely due to `-no-icu` POSIX collation).
+4. Extract `PySide6-Essentials==6.5.3` and run the checked-in ICU re-check:
+   ```bash
+   /tmp/toolsvenv/bin/pip download --no-deps -d /tmp/pyside PySide6-Essentials==6.5.3
+   cd /tmp/pyside && python3 -m zipfile -e PySide6_Essentials-*.whl extracted
+   cd /home/user/Files && python3 linux/tools/icu-recheck.py
+   ```
+   Expected baseline: **7/7 green** (new CTest targets in `linux/CMakeLists.txt`
+   are picked up automatically).
 
-```bash
-cmake -S linux -B /tmp/proto-build -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_PREFIX_PATH=/tmp/qtwidgets-install
-cmake --build /tmp/proto-build -j2
-ctest --test-dir /tmp/proto-build --output-on-failure
-```
+## Step 0 — review gate (complete before writing new feature code)
 
-Expected baseline: **5/6 green**. `name-comparison` aborts under `-no-icu`
-(`Case insensitive sorting unsupported in the posix collation implementation`).
-That is a documented environment limitation, not a regression. The other five
-(`deterministic-order`, `fs-foundation`, `name-order-proxy`, `sort-parity`,
-`sort-parity-view`) must pass.
+1. Rebuild `/tmp` toolchain and confirm zero warnings, **6/7 CTest**, and **7/7
+   `icu-recheck.py`** on the unmodified tree.
+2. Audit Module 4 slice 2 code against `docs/OMARCHY-FS-OPERATIONS-SLICE.md`:
+   confirm `src/` and `linux/src/main.cpp` are untouched, `fs-operations` is
+   headless and CTest-registered, and §7's unverified list is accurate.
+3. Fix any real defect found in prior slices first and document the audit + any
+   fixes in §0 of `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`.
 
-Then run the ICU-enabled re-check — it is checked in, so do not rebuild the
-procedure by hand:
+## Your bounded task — Module 4, slice 3: filesystem watching & mounts/volumes
 
-```bash
-/tmp/toolsvenv/bin/pip download --no-deps -d /tmp/pyside PySide6-Essentials==6.5.3
-cd /tmp/pyside && python3 -m zipfile -e PySide6_Essentials-*.whl extracted
-cd - && python3 linux/tools/icu-recheck.py      # expects 6/6 green
-```
+Complete the headless `files-fs-foundation` layer with Linux directory watching
+and mount/volume discovery. Still **no** UI or `linux/src/main.cpp` wiring.
 
-It parses `linux/CMakeLists.txt`, builds every CTest target against the
-wheel's ICU-enabled Qt 6.5.3 runtime, and runs them offscreen; new test targets
-are picked up automatically. Last session: 6/6 green.
-
-## Step 0 — review gate (do this before any new work)
-
-1. Rebuild the environment and run both verifications above. Confirm zero
-   warnings and the expected results.
-2. Check the last slice's evidence against the code, not just its prose: that
-   `linux/src/main.cpp` is unchanged since the shell slice, that `src/` is
-   untouched, that `fs-foundation` is CTest-registered and headless, and that
-   every "not verified" item in `docs/OMARCHY-FS-FOUNDATION-SLICE.md` §7 is
-   still honest.
-3. If you find real defects, fix them and record the fix in your slice doc's
-   step-0 section before starting new work. Do not silently paper over them.
-
-## Your bounded task — Module 4, slice 2: safe file operations
-
-Build the write side of the filesystem foundation on top of slice 1. Still no
-presentation wiring, still fixture-only tests.
-
-Read first: `docs/OMARCHY-FS-FOUNDATION-SLICE.md` (§2 mapping, §3 decisions,
-§5 error model) and the reference sources it names, plus
-`src/Files.App/Utils/FileOperations/` (copy/move/delete helpers),
-`src/Files.App/Utils/Shell/ShellItemOperations.cs` if present, and
-`src/Files.App/Utils/Storage/Operations/` for conflict/collision handling.
+Inspect these exact Windows reference files first to map behavior and edge cases:
+- **Watching:**
+  - `src/Files.App/ViewModels/ShellViewModel.cs` (around `watcher` and
+    `locationRestorationWatcher` — live directory updates, deleted/moved watched
+    folder recovery)
+  - `src/Files.App/Data/Items/ExpandableSidebarItemBase.cs` (around
+    `subfolderWatcher` — `Created` + `LastWrite` fan-out debouncing/coalescing
+    and teardown on removal)
+  - `src/Files.Storage/Contracts/IWatcher.cs`,
+    `src/Files.Storage/Windows/Managers/WindowsFolderChangeWatcher.cs`, and
+    `src/Files.App.Server/Catalogs/CatalogWatchers.cs`
+- **Drives & mounts:**
+  - `src/Files.App/Data/Items/DriveItem.cs` and `DriveType` in
+    `src/Files.App.Server/Contracts/DriveType.cs`
+  - `src/Files.App/Data/Models/DrivesViewModel.cs`,
+    `src/Files.App/Services/Storage/ServerDriveWatcher.cs`, and
+    `src/Files.App/Utils/Storage/Helpers/DriveHelpers.cs`
+  - `src/Files.App.Server/Services/DriveService.cs`,
+    `src/Files.App.Server/Catalogs/DriveCatalog.cs`, and
+    `src/Files.Storage/Windows/Managers/WindowsDriveManager.cs`
 
 ### In scope
 
-- New `linux/src/fs/file_operations.{h,cpp}`, added to the existing
-  `files-fs-foundation` target (Qt Core only, so it stays headless-testable):
-  - **Copy**: file → file, file → existing directory, directory → directory
-    (recursive). Explicit conflict policy: **never silently overwrite**; return
-    a typed conflict (destination exists, name collision, type mismatch) and let
-    the caller decide. Support skip / overwrite / rename-on-conflict as caller
-    choices, not defaults.
-  - **Move/rename**: within a directory, across directories, onto an existing
-    name. Use `rename(2)` when source and destination share a filesystem and a
-    copy-then-remove fallback on `EXDEV`; report which path was taken in the
-    result.
-  - **Delete**: recursive directory removal, and **trash** via
-    `QFile::moveToTrash`. Standing project rule: if trash is unavailable, report
-    the failure and **never** fall back to permanent deletion. Permanent delete
-    must be its own explicitly named entry point, never a fallback path.
-  - **Cancellation**: cancel between items; the result must describe the exact
-    tree state left behind (what completed, what did not, what was partially
-    written and whether it was cleaned up).
-  - **Structured results**: reuse slice 1's error taxonomy
-    (`EntryError::Kind`, errno) — a per-item failure never aborts a batch, and
-    the result says what succeeded, what failed, and why. No bare booleans.
-  - **Containment guard**: refuse any source or destination that resolves
-    outside a caller-supplied root (`isCanonicalPathInside`), including through
-    a symlink, so a future wiring cannot be tricked into writing outside its
-    sandbox.
+1. **`linux/src/fs/directory_watcher.{h,cpp}`** (added to `files-fs-foundation`,
+   Qt Core + Linux `inotify_init1(IN_NONBLOCK | IN_CLOEXEC)` +
+   `QSocketNotifier` + coalescing `QTimer`, testable under a headless
+   `QCoreApplication` event loop):
+   - Watch one or more directories non-recursively (no unbounded recursive watch
+     trees) and emit structured batched change notifications: entry created,
+     modified, deleted, metadata/attrib changed (`IN_ATTRIB`), renamed within
+     watched directory (`IN_MOVED_FROM` + `IN_MOVED_TO` cookie-paired), moved in
+     / moved out (unpaired `IN_MOVED_TO` / `IN_MOVED_FROM` after flush window),
+     watched directory itself moved or deleted (`IN_MOVE_SELF`, `IN_DELETE_SELF`,
+     `IN_UNMOUNT`), and kernel queue overflow (`IN_Q_OVERFLOW` → explicit
+     `rescanRequired` flag so callers re-enumerate instead of trusting partial
+     deltas).
+   - Configurable coalescing/debounce window so rapid bursts (e.g. creating or
+     modifying hundreds of files) collapse redundant per-path events and deliver
+     bounded batches.
+   - Clean watch lifecycle: remove/re-target watches without leaking descriptors
+     or firing stale callbacks after stop/destruction, plus a test hook or
+     helper to inject raw/synthetic overflow events deterministically.
+   - Structured watch-add errors (`ENOENT`, `EACCES`, `ENOTDIR`, `ENOSPC`
+     `max_user_watches` limit, `EMFILE`) mapped onto slice 1's error taxonomy.
+
+2. **`linux/src/fs/mount_discovery.{h,cpp}`** (added to `files-fs-foundation`,
+   Qt Core + POSIX `statvfs(3)`):
+   - Parse `/proc/self/mountinfo` (accepting both an injectable string / file
+     path for deterministic unit tests and a live `discoverMounts()` entry point
+     reading `/proc/self/mountinfo`). Properly handle the optional-fields
+     separator (`" - "`) and unescape octal sequences (`\040` space, `\011` tab,
+     `\012` newline, `\134` backslash).
+   - Classify mounts (`MountCategory` / `DriveKind` mapping to reference
+     `DriveType` concepts: Fixed, Removable, Network, RamDisk, Virtual/Pseudo)
+     and provide an explicit, documented filter distinguishing user-facing
+     storage volumes from Linux system/pseudo mounts (`proc`, `sysfs`,
+     `devtmpfs`, `devpts`, `cgroup`, `cgroup2`, `pstore`, `bpf`, `tracefs`,
+     `debugfs`, `securityfs`, `configfs`, `fusectl`, `mqueue`, `hugetlbfs`,
+     `autofs`, `nsfs`, `overlay` container root plumbing where appropriate, snap
+     `squashfs` loops) while keeping real filesystems (`ext4`, `btrfs`, `xfs`,
+     `vfat`, `exfat`, `ntfs3`, `zfs`, user/removable mounts under `/run/media`,
+     `/media`, `/mnt`, network mounts `nfs`/`nfs4`/`cifs`/`smb3`/`fuse.sshfs`,
+     and explicit `tmpfs` ramdisks like `/dev/shm` when requested or classified).
+   - Deduplicate bind mounts / submounts cleanly (documenting how btrfs
+     subvolumes sharing a device vs duplicate bind mounts are represented).
+   - Query capacity (`totalBytes`, `availableBytes`, `freeBytes`, `isReadOnly`)
+     via an injectable or live `statvfs(3)` wrapper with structured per-mount
+     errors (`EACCES`, `ESTALE`, `ENOENT`) that never abort enumeration of the
+     remaining mounts.
 
 ### Out of scope (do not start)
 
-- Any UI, any wiring into `main.cpp`, progress dialogs, the 174-action system.
-- Settings, file watching, mounts/network filesystems, thumbnails, MIME,
-  previews, archives.
-- Any `src/` change. Any real user file: every fixture stays a `QTemporaryDir`.
+- Any UI, sidebar `Drives` widget, or wiring into `linux/src/main.cpp` (shell
+  wiring is Module 4, slice 4).
+- D-Bus / `udisks2` / GIO mount, unmount, eject, format, or hotplug daemons
+  (Module 6 desktop integrations).
+- Settings, MIME, thumbnails, previews, archives, or any `src/` change.
+- Never mount, unmount, or mutate real system volumes; test watching on
+  `QTemporaryDir` fixtures only and mount parsing on synthetic `mountinfo`
+  inputs plus a read-only smoke check of `/proc/self/mountinfo`.
 
-### Acceptance criteria (fill results into the new slice doc)
+### Acceptance criteria (record in `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`)
 
-- **B1.** Copy: single file, directory tree, nested tree, into an existing
-  directory, and all three conflict outcomes (skip / overwrite / rename) each
-  tested; no silent overwrite in any path.
-- **B2.** Move/rename: within a directory, across directories, onto an existing
-  name, and the `EXDEV` fallback — or a skip-with-note if the sandbox has only
-  one writable filesystem (verify, do not assume).
-- **B3.** Delete: recursive removal of a fixture tree; trash failure reports
-  without deleting anything; permanent delete is reachable only through its own
-  explicit entry point.
-- **B4.** Cancellation and partial-failure behavior are tested and their
-  resulting tree state is described (including what cleanup happened).
-- **B5.** The containment guard rejects a source or destination escaping the
-  root, both by relative path and through a symlink.
-- **B6.** CTest-registered, headless, fixture-only; warning-free build; full
-  ctest green apart from the documented `-no-icu` abort; `linux/tools/icu-recheck.py`
-  green.
-- **B7.** The prototype still builds and its existing tests pass unchanged;
-  copy/move/delete/trash reference behavior (Windows `FileOperationsHelpers`,
-  Recycle Bin) is documented with every Linux difference and every unverified
-  item stated plainly.
+- **B1.** `directory_watcher` detects file/directory/symlink create, content
+  modify, delete, permission (`chmod`) attribute change, intra-directory rename
+  (paired `from` → `to`), and move-in / move-out across an unwatched directory
+  on `QTemporaryDir` fixtures.
+- **B2.** Burst coalescing verified on a multi-hundred-entry fixture burst;
+  watched-directory deletion/move (`IN_DELETE_SELF` / `IN_MOVE_SELF`),
+  missing/unreadable watch target errors, clean teardown (no post-stop signals),
+  and `IN_Q_OVERFLOW` → `rescanRequired` signaling all tested.
+- **B3.** `mount_discovery` parser + classifier + `statvfs` integration tested
+  against synthetic `/proc/self/mountinfo` fixtures covering variable optional
+  fields before `" - "`, octal-escaped spaces/backslashes, read-only mounts,
+  bind mounts / btrfs subvolumes, pseudo-filesystem filtering, removable media
+  (`/run/media/...`), network mounts (`nfs4`, `cifs`, `fuse.sshfs`), malformed
+  lines, and per-mount `statvfs` error resilience, plus a read-only smoke test
+  on live `/proc/self/mountinfo`.
+- **B4.** Registered in `linux/CMakeLists.txt` with CTest, headless
+  (`QCoreApplication`), fixture-only; zero warnings (`-Wall -Wextra -Wpedantic`);
+  CTest green apart from the documented `-no-icu` `name-comparison` abort;
+  `python3 linux/tools/icu-recheck.py` green across all targets.
+- **B5.** Prototype (`files-linux-prototype`) builds and existing tests pass
+  unchanged; Windows reference watcher & drive-discovery behavior is mapped to
+  Linux with every difference and unverified item (`udisks2`/GVfs hotplug, FUSE
+  portal mounts, real Omarchy btrfs/LUKS/removable hardware) stated plainly.
 
 ### Deliverables
 
-- New `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, mirroring
-  `docs/OMARCHY-FS-FOUNDATION-SLICE.md`: step-0 review, reference mapping,
-  decisions, B1–B7 results, verification matrix, not-verified list, next task.
-- Update `docs/OMARCHY-MIGRATION.md` (stage table + remaining-work table),
-  `linux/README.md`, `AGENTS.md` rules if behavior changed, and this file's
-  status/next-task sections.
-- Commit on your current branch; push only that branch; open a PR.
-
-Do not start Module 5, 6, or a presentation slice inside this task. Work small,
-report exactly what you ran and what passed, and state every unverified item
-plainly.
+- `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md` (Step 0 review, reference mapping,
+  decisions, B1–B5 results, verification matrix, not-verified list, next task:
+  Module 4 slice 4 — wiring `files-fs-foundation` into the prototype shell).
+- Update `docs/OMARCHY-MIGRATION.md`, `linux/README.md`, `AGENTS.md` (if new
+  invariants apply), and `docs/OMARCHY-NEXT-AGENT-PROMPT.md`.
+- Commit on your active branch, push only that branch, and open/update the PR.

@@ -28,7 +28,7 @@ DirectoryError openDiagnostics(const QString &path)
     }
 
     const QFileInfo info(path);
-    if (!QFileInfo::exists(path)) {
+    if (!existsNoFollow(path)) {
         // Not even an entry: distinguish "gone" from "parent unsearchable".
         // access(2) answers for this process, which is exactly the question
         // here — "could the kernel reach the path, and if not, is it because
@@ -47,7 +47,7 @@ DirectoryError openDiagnostics(const QString &path)
         return error;
     }
 
-    if (info.isSymLink() && !QFileInfo(path).exists()) {
+    if (info.isSymLink() && !existsFollow(path)) {
         DirectoryError error;
         error.kind = DirectoryErrorKind::NotFound;
         error.message = QStringLiteral("path is a broken symlink");

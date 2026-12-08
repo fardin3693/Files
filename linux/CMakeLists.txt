@@ -34,13 +34,15 @@ target_link_libraries(files-name-sort-core PUBLIC Qt6::Core)
 target_include_directories(files-name-sort-core PUBLIC src/core)
 files_enable_warnings(files-name-sort-core)
 
-# Module 4 filesystem foundation: Linux path semantics, entry metadata, and
-# directory enumeration with structured errors. Qt Core only (QFileInfo/QDir/
-# QUrl), so the tests run headless with QCoreApplication and never need Gui.
+# Module 4 filesystem foundation: Linux path semantics, entry metadata,
+# directory enumeration, and safe file operations with structured errors.
+# Qt Core only (QFileInfo/QDir/QUrl/QStorageInfo), so the tests run headless
+# with QCoreApplication and never need Gui.
 add_library(files-fs-foundation STATIC
     src/fs/path_semantics.cpp
     src/fs/entry_metadata.cpp
     src/fs/directory_enumeration.cpp
+    src/fs/file_operations.cpp
 )
 target_link_libraries(files-fs-foundation PUBLIC Qt6::Core)
 target_include_directories(files-fs-foundation PUBLIC src/fs)
@@ -71,6 +73,16 @@ if(BUILD_TESTING)
     target_include_directories(fs-foundation-test PRIVATE tests)
     files_enable_warnings(fs-foundation-test)
     add_test(NAME fs-foundation COMMAND fs-foundation-test)
+
+    # Safe file operations (Module 4, slice 2): copy, move/rename (including
+    # EXDEV fallback), trash vs permanent delete, conflict policies, between-item
+    # cancellation, partial-failure accounting, and sandbox containment guards.
+    # Headless QCoreApplication; disposable QTemporaryDir fixtures only.
+    add_executable(fs-operations-test tests/fs_operations_test.cpp)
+    target_link_libraries(fs-operations-test PRIVATE files-fs-foundation)
+    target_include_directories(fs-operations-test PRIVATE tests)
+    files_enable_warnings(fs-operations-test)
+    add_test(NAME fs-operations COMMAND fs-operations-test)
 
     add_executable(name-comparison-test tests/name_comparison_test.cpp)
     target_link_libraries(name-comparison-test PRIVATE files-name-sort-core)

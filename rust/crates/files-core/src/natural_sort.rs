@@ -35,11 +35,7 @@ pub fn natural_cmp(x: &str, y: &str, ignore_case: bool) -> Ordering {
 
     match (extension_position(x), extension_position(y)) {
         (Some(x_ext), Some(y_ext)) => {
-            let names = compare_run(
-                &x.as_bytes()[..x_ext],
-                &y.as_bytes()[..y_ext],
-                ignore_case,
-            );
+            let names = compare_run(&x.as_bytes()[..x_ext], &y.as_bytes()[..y_ext], ignore_case);
             if names != Ordering::Equal {
                 names
             } else {
@@ -94,7 +90,11 @@ fn compare_run(mut x: &[u8], mut y: &[u8], ignore_case: bool) -> Ordering {
         let length = x.len().min(y.len());
 
         while i < length {
-            while i < x.len() && i < y.len() && is_ignorable_separator(x, i) && is_ignorable_separator(y, i) {
+            while i < x.len()
+                && i < y.len()
+                && is_ignorable_separator(x, i)
+                && is_ignorable_separator(y, i)
+            {
                 i += 1;
             }
 
@@ -122,8 +122,16 @@ fn compare_run(mut x: &[u8], mut y: &[u8], ignore_case: bool) -> Ordering {
                 continue;
             }
 
-            let left = if ignore_case { x[i].to_ascii_lowercase() } else { x[i] };
-            let right = if ignore_case { y[i].to_ascii_lowercase() } else { y[i] };
+            let left = if ignore_case {
+                x[i].to_ascii_lowercase()
+            } else {
+                x[i]
+            };
+            let right = if ignore_case {
+                y[i].to_ascii_lowercase()
+            } else {
+                y[i]
+            };
             if left != right {
                 return left.cmp(&right);
             }
@@ -220,10 +228,7 @@ mod tests {
     #[test]
     fn ignore_case_folds_ascii() {
         assert_eq!(natural_cmp("Readme.md", "readme.md", true), Ordering::Equal);
-        assert_eq!(
-            natural_cmp("Readme.md", "readme.md", false),
-            Ordering::Less
-        );
+        assert_eq!(natural_cmp("Readme.md", "readme.md", false), Ordering::Less);
     }
 
     #[test]
@@ -231,7 +236,10 @@ mod tests {
         assert_eq!(natural_cmp("", "", true), Ordering::Equal);
         assert_eq!(natural_cmp("", "a", true), Ordering::Less);
         assert_eq!(natural_cmp("a", "", true), Ordering::Greater);
-        assert_eq!(natural_cmp(".gitignore", ".gitignore", true), Ordering::Equal);
+        assert_eq!(
+            natural_cmp(".gitignore", ".gitignore", true),
+            Ordering::Equal
+        );
     }
 
     #[test]
@@ -255,7 +263,13 @@ mod tests {
     #[test]
     fn separates_names_by_punctuation_or_digits() {
         // A space (0x20) sorts before '-', unlike the culture-aware C# comparer.
-        assert_eq!(natural_cmp("Chapter 3.md", "chapter-1.md", true), Ordering::Less);
-        assert_eq!(natural_cmp("chapter-1.md", "chapter 1.md", true), Ordering::Greater);
+        assert_eq!(
+            natural_cmp("Chapter 3.md", "chapter-1.md", true),
+            Ordering::Less
+        );
+        assert_eq!(
+            natural_cmp("chapter-1.md", "chapter 1.md", true),
+            Ordering::Greater
+        );
     }
 }

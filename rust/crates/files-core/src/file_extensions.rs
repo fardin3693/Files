@@ -42,13 +42,81 @@ pub const AUDIO_EXTENSIONS: &[&str] = &[
     ".mp3", ".flac", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".alac", ".aiff",
 ];
 const SIGNABLE_TYPES: &[&str] = &[
-    ".aab", ".apk", ".application", ".appx", ".appxbundle", ".arx", ".cab", ".cat", ".cbx", ".cpl",
-    ".crx", ".dbx", ".deploy", ".dll", ".doc", ".docm", ".dot", ".dotm", ".drx", ".ear", ".efi",
-    ".exe", ".jar", ".js", ".manifest", ".mpp", ".mpt", ".msi", ".msix", ".msixbundle", ".msm",
-    ".msp", ".nupkg", ".ocx", ".pot", ".potm", ".ppa", ".ppam", ".pps", ".ppsm", ".ppt", ".pptm",
-    ".ps1", ".psm1", ".psi", ".pub", ".sar", ".stl", ".sys", ".vbs", ".vdw", ".vdx", ".vsd",
-    ".vsdm", ".vss", ".vssm", ".vst", ".vstm", ".vsto", ".vsix", ".vsx", ".vtx", ".vxd", ".war",
-    ".wiz", ".wsf", ".xap", ".xla", ".xlam", ".xls", ".xlsb", ".xlsm", ".xlt", ".xltm", ".xlsm",
+    ".aab",
+    ".apk",
+    ".application",
+    ".appx",
+    ".appxbundle",
+    ".arx",
+    ".cab",
+    ".cat",
+    ".cbx",
+    ".cpl",
+    ".crx",
+    ".dbx",
+    ".deploy",
+    ".dll",
+    ".doc",
+    ".docm",
+    ".dot",
+    ".dotm",
+    ".drx",
+    ".ear",
+    ".efi",
+    ".exe",
+    ".jar",
+    ".js",
+    ".manifest",
+    ".mpp",
+    ".mpt",
+    ".msi",
+    ".msix",
+    ".msixbundle",
+    ".msm",
+    ".msp",
+    ".nupkg",
+    ".ocx",
+    ".pot",
+    ".potm",
+    ".ppa",
+    ".ppam",
+    ".pps",
+    ".ppsm",
+    ".ppt",
+    ".pptm",
+    ".ps1",
+    ".psm1",
+    ".psi",
+    ".pub",
+    ".sar",
+    ".stl",
+    ".sys",
+    ".vbs",
+    ".vdw",
+    ".vdx",
+    ".vsd",
+    ".vsdm",
+    ".vss",
+    ".vssm",
+    ".vst",
+    ".vstm",
+    ".vsto",
+    ".vsix",
+    ".vsx",
+    ".vtx",
+    ".vxd",
+    ".war",
+    ".wiz",
+    ".wsf",
+    ".xap",
+    ".xla",
+    ".xlam",
+    ".xls",
+    ".xlsb",
+    ".xlsm",
+    ".xlt",
+    ".xltm",
+    ".xlsm",
     ".xsn",
 ];
 const IMAGE_FILE_EXTENSIONS: &[&str] = &[
@@ -68,8 +136,20 @@ const VIDEO_FILE_EXTENSIONS: &[&str] = &[
 const POWERSHELL_EXTENSIONS: &[&str] = &[".ps1"];
 const BATCH_EXTENSIONS: &[&str] = &[".bat"];
 const ZIP_FILE_EXTENSIONS: &[&str] = &[
-    ".zip", ".msix", ".appx", ".msixbundle", ".appxbundle", ".7z", ".rar", ".tar", ".mcpack",
-    ".mcworld", ".mrpack", ".jar", ".gz", ".lzh",
+    ".zip",
+    ".msix",
+    ".appx",
+    ".msixbundle",
+    ".appxbundle",
+    ".7z",
+    ".rar",
+    ".tar",
+    ".mcpack",
+    ".mcworld",
+    ".mrpack",
+    ".jar",
+    ".gz",
+    ".lzh",
 ];
 const BROWSABLE_ZIP_EXTENSIONS: &[&str] = &[
     ".zip", ".7z", ".rar", ".tar", ".gz", ".lzh", ".mrpack", ".jar",
@@ -215,12 +295,10 @@ pub fn is_browsable_zip_file(file_path: Option<&str>) -> Option<&'static str> {
     if is_blank(path) {
         return None;
     }
-    for &extension in BROWSABLE_ZIP_EXTENSIONS {
-        if contains_ignore_case(path, extension) {
-            return Some(extension);
-        }
-    }
-    None
+    BROWSABLE_ZIP_EXTENSIONS
+        .iter()
+        .copied()
+        .find(|&extension| contains_ignore_case(path, extension))
 }
 
 /// Check if the file extension is a driver inf file.

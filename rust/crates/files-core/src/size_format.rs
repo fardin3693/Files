@@ -97,12 +97,12 @@ mod tests {
         assert_eq!(format_size(1024, SizeUnitFormat::Binary), "1 KB");
         assert_eq!(format_size(1536, SizeUnitFormat::Binary), "1.5 KB");
         assert_eq!(format_size(1024 * 1024, SizeUnitFormat::Binary), "1 MB");
+        assert_eq!(format_size(1024u128.pow(3), SizeUnitFormat::Binary), "1 GB");
         assert_eq!(
-            format_size(1024u128.pow(3), SizeUnitFormat::Binary),
-            "1 GB"
-        );
-        assert_eq!(
-            format_size(5 * 1024u128.pow(4) + 512 * 1024u128.pow(3), SizeUnitFormat::Binary),
+            format_size(
+                5 * 1024u128.pow(4) + 512 * 1024u128.pow(3),
+                SizeUnitFormat::Binary
+            ),
             "5.5 TB"
         );
     }
@@ -116,7 +116,10 @@ mod tests {
 
     #[test]
     fn large_values_use_smaller_precision() {
-        assert_eq!(format_size(150 * 1024 * 1024, SizeUnitFormat::Binary), "150 MB");
+        assert_eq!(
+            format_size(150 * 1024 * 1024, SizeUnitFormat::Binary),
+            "150 MB"
+        );
         assert_eq!(format_size(10 * 1024, SizeUnitFormat::Binary), "10 KB");
     }
 }

@@ -2,7 +2,7 @@
 
 ## Goal and guardrails
 
-Bring Files to Omarchy Linux in small, testable modules. The current application in `src/` is the behavioral and visual reference. The implementation language and GUI/runtime are intentionally undecided; select them only after documenting the existing UI and evaluating viable options.
+Bring Files to Omarchy Linux in small, testable modules. The current application in `src/` is the behavioral and visual reference. Per Module 2 (`docs/OMARCHY-ARCHITECTURE-DECISION.md`), the Linux implementation stack is **C++17 + Qt6 Widgets** targeting **Omarchy Linux** (Arch base, Hyprland/Wayland).
 
 **Preserve the existing UI/UX and feature set.** Keep the same screens, hierarchy, layout, controls, visual style, navigation, keyboard behavior, settings, localization, and interaction states. The inner core and platform layers may change. Do not redesign, simplify, remove, or silently alter features. Where Linux requires a user-visible difference, document the reason and impact, seek approval for meaningful compromises, and implement the closest equivalent experience.
 
@@ -42,37 +42,18 @@ The first task is the baseline inventory. Do not skip directly to app-shell impl
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, `QFileSystemModel`-based; not yet on `src/fs/`) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
-**Module 3 continuation (sort parity) is implemented** (commit `fa74f1f`,
-pushed). Decisions, the B1–B10 checklist results, and the verification matrix
-(static `-no-icu` Qt plus an ICU-enabled re-check) are recorded in
-`docs/OMARCHY-SORT-PARITY-SLICE.md`.
-
-**Module 4, slice 1 is implemented** (filesystem foundation: Linux path
-semantics, entry metadata from `lstat()`/`stat()`, non-recursive enumeration
-with structured directory and per-entry errors). Its design decisions, B1–B7
-results, and verification matrix are in `docs/OMARCHY-FS-FOUNDATION-SLICE.md`,
-whose §0 also records the **step-0 review of the sort-parity slice** that gated
-this work (rebuilt environment, clean build with zero warnings, 5/6 baseline
-minus the documented `-no-icu` abort, all six binaries green under ICU-enabled
-Qt, B1–B10 claims checked against the code, no defects found).
-
-**Module 4, slice 2 is implemented** (safe file operations in
-`linux/src/fs/file_operations.{h,cpp}`: copy, move/rename with `RENAME_NOREPLACE`
-and cross-device `EXDEV` copy-then-delete fallback, separate freedesktop Trash vs
-permanent delete entry points, explicit conflict policies without silent
-overwrite, cancellation + partial-cleanup state reporting, and symlink-aware
-containment guards). Its design decisions, B1–B7 results, and verification
-matrix are in `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, whose §0 also records the
-**step-0 review of slice 1** (including fixing a latent `existsNoFollow` broken-symlink
-bug in `entry_metadata.cpp`).
+Completed bounded slices and their verification/step-0 review records:
+- **Module 3 (Name sort + Size/Date sort parity):** `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md`.
+- **Module 4, slice 1 (Paths, metadata, enumeration):** `docs/OMARCHY-FS-FOUNDATION-SLICE.md`.
+- **Module 4, slice 2 (Safe file operations):** `docs/OMARCHY-FS-OPERATIONS-SLICE.md` (copy, move/rename with `RENAME_NOREPLACE` and `EXDEV` fallback, separate freedesktop Trash vs permanent delete, conflict policies, cancellation + partial-cleanup reporting, symlink-aware containment, plus Step 0 fix for `existsNoFollow` on broken symlinks).
 
 **Next bounded task: Module 4, slice 3 — filesystem watching and mounts/volumes
-with fixture tests** (directory watching with event coalescing and overflow /
-move / deletion recovery, plus Linux mount/volume discovery and pseudo-filesystem
-filtering), built on slices 1–2 and still without presentation wiring. The
-handoff specification is in `docs/OMARCHY-NEXT-AGENT-PROMPT.md`. Do not start
-Module 5, 6, or a presentation slice inside that task; presentation parity gates
-still need the Windows reference capture that no sandbox has.
+with fixture tests** (`directory_watcher` via `inotify` + coalescing/recovery and
+`mount_discovery` via `/proc/self/mountinfo` + `statvfs` with pseudo-filesystem
+filtering), built on slices 1–2 and still without presentation wiring. Full
+specification: `docs/OMARCHY-NEXT-AGENT-PROMPT.md`. Do not start Module 5, 6, or
+a presentation slice inside that task; presentation parity gates still need the
+Windows reference capture that no sandbox has.
 
 ## Remaining work (estimate)
 

@@ -1,52 +1,48 @@
 # Files — project instructions
 
-Files is a desktop file manager. The current reference application is a Windows/.NET WinUI 3 app in `src/`. The migration target is **Omarchy Linux**. This is a staged, modular migration—not a one-shot rewrite.
-
-**Decided (Module 2):** the Linux implementation is **C++17 + Qt6 Widgets**, targeting **Omarchy only** (Arch base, Hyprland/Wayland). Do not re-open the stack decision without the user asking. Other distros, desktops, and X11 are out of scope.
+Files is a desktop file manager. The current reference application is a Windows/.NET WinUI 3 app in `src/`. The migration target is **Omarchy Linux** using **C++17 + Qt6 Widgets** (Arch base, Hyprland/Wayland), decided in Module 2. Do not re-open the stack or target decision without the user asking; other distributions, desktop environments, and X11 are out of scope.
 
 ## Product constraint: preserve UI/UX
 
-Treat the current app as the product specification. Preserve its screens, information architecture, visual hierarchy, controls, interactions, shortcuts, settings, localization, and user-facing features. Do not redesign, simplify, remove, rename, or silently replace features. Core logic, storage, platform integration, and implementation technology may change. Linux-required differences must be explicitly documented, justified, and kept as close to the current experience as practical.
+Treat `src/` as the behavioral and visual specification. Preserve its screens, information architecture, visual hierarchy, controls, interactions, shortcuts, settings, localization, and user-facing features. Do not redesign, simplify, remove, rename, or silently replace features. Inner core logic, storage, platform integration, and implementation technology may change. Linux-required differences must be explicitly documented, justified, and kept as close to the reference experience as practical.
 
 ## Start here
 
-- Read [`docs/OMARCHY-MIGRATION.md`](docs/OMARCHY-MIGRATION.md) for the modular plan, parity bar, and current stage.
-- Read the module doc for the area you are touching before coding:
-  - [`docs/OMARCHY-BASELINE-INVENTORY.md`](docs/OMARCHY-BASELINE-INVENTORY.md) — Module 1 inventory of the reference app.
-  - [`docs/OMARCHY-ARCHITECTURE-DECISION.md`](docs/OMARCHY-ARCHITECTURE-DECISION.md) — Module 2 stack/scope decision and prototype plan.
-  - [`docs/OMARCHY-NAME-SORT-SLICE.md`](docs/OMARCHY-NAME-SORT-SLICE.md) — Module 3 name-sort core, Details-view integration, and its verification status.
-  - [`docs/OMARCHY-SORT-PARITY-SLICE.md`](docs/OMARCHY-SORT-PARITY-SLICE.md) — Module 3 Size/Date ordering, classification predicate, B1–B10 results, verification matrix.
-  - [`docs/OMARCHY-FS-FOUNDATION-SLICE.md`](docs/OMARCHY-FS-FOUNDATION-SLICE.md) — Module 4 slice 1: Linux path semantics, entry metadata, enumeration, error model, B1–B7 results (and the step-0 review of the sort-parity slice).
-  - [`docs/OMARCHY-FS-OPERATIONS-SLICE.md`](docs/OMARCHY-FS-OPERATIONS-SLICE.md) — Module 4 slice 2: safe file operations (copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment), B1–B7 results (and the step-0 review of slice 1).
-  - [`docs/OMARCHY-NEXT-AGENT-PROMPT.md`](docs/OMARCHY-NEXT-AGENT-PROMPT.md) — handoff prompt: current status, environment rebuild, and the next bounded task (start here if you are the continuation agent).
-  - [`linux/README.md`](linux/README.md) — prototype scope, safety boundary, build/run, and current verification status.
-- The C# app in `src/` remains the behavioral and visual reference. Do not remove, move, or weaken it during migration.
-- Keep the prototype runnable at all times: `linux/src/main.cpp` must stay a working shell slice. Do not leave it half-wired to a new model.
+1. [`docs/OMARCHY-NEXT-AGENT-PROMPT.md`](docs/OMARCHY-NEXT-AGENT-PROMPT.md) — **continuation entry point**: current status, environment rebuild recipe, Step 0 review gate, and the next bounded task.
+2. [`docs/OMARCHY-MIGRATION.md`](docs/OMARCHY-MIGRATION.md) — 8-module migration plan, UI/UX parity gate, current stage, and remaining-work estimate.
+3. [`linux/README.md`](linux/README.md) — prototype scope, sandbox safety boundary, build/test commands, and verification status.
+4. Module documents (read the relevant ones before coding):
+   - [`docs/OMARCHY-BASELINE-INVENTORY.md`](docs/OMARCHY-BASELINE-INVENTORY.md) — Module 1 inventory of the Windows reference app.
+   - [`docs/OMARCHY-ARCHITECTURE-DECISION.md`](docs/OMARCHY-ARCHITECTURE-DECISION.md) — Module 2 stack/scope decision, layering (§4), and integration fallbacks (§5).
+   - [`docs/OMARCHY-NAME-SORT-SLICE.md`](docs/OMARCHY-NAME-SORT-SLICE.md) — Module 3 natural name-sort core, proxy integration, and `/tmp` Qt 6.5.3 build recipe.
+   - [`docs/OMARCHY-SORT-PARITY-SLICE.md`](docs/OMARCHY-SORT-PARITY-SLICE.md) — Module 3 Size/Date ordering, classification predicate, B1–B10 results.
+   - [`docs/OMARCHY-FS-FOUNDATION-SLICE.md`](docs/OMARCHY-FS-FOUNDATION-SLICE.md) — Module 4 slice 1: Linux path semantics, entry metadata, non-recursive enumeration, error taxonomy.
+   - [`docs/OMARCHY-FS-OPERATIONS-SLICE.md`](docs/OMARCHY-FS-OPERATIONS-SLICE.md) — Module 4 slice 2: safe copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment.
 
 ## Repository-wide rules
 
-- Follow `.editorconfig`; preserve the line-ending convention of each file and keep diffs focused.
-- Inspect the smallest relevant area first. Prefer targeted searches, file ranges, and focused diffs over dumping generated or large files.
-- Do not read generated `bin/` or `obj/` output unless directly relevant. Do not edit generated files.
-- Keep user-visible strings localized and follow existing resource conventions where applicable.
-- File operations, path handling, settings migration, archives, previews, drag-and-drop, shell integration, and permissions are high-risk. Preserve edge cases and test destructive behavior safely.
-- Never discard unrelated work. Record why a dependency is needed, its license/source, maintenance, and build impact before adopting it.
-- Run focused checks for each module. Report exact commands, results, and any behavior that could not be verified.
-- The prototype sorts names through `files::core::NameOrderProxyModel` (batch ranks), **not** Qt's own comparator. The reference-derived `NameComparison` is not a strict weak ordering; never pass it to `std::sort`, `lessThan`, or any Qt sorting API. Add new name-ordering behavior inside the batch core and its proxy.
-- Size and Date modified also rank through that batch core (raw `fileInfo().size()`/`lastModified()` keys, never display strings, direction encoded in the ranks, directory grouping never reversed). Type still mirrors `QFileSystemModel::sort()`. Do not route any of these columns through Qt's own comparator or through `QSortFilterProxyModel::sort()` with a non-name key.
-- Keep everything view-facing on proxy indexes and every model call on source indexes, crossing only through `ShellPane::toSource()` / `toProxy()`. Getting this wrong silently renames, trashes, or navigates to the wrong item.
-- The filesystem foundation (`linux/src/fs/`) owns Linux path semantics, entry metadata, enumeration, and safe file operations. Keep its rules: `/`-only separators, case-sensitive byte-exact path comparison, no drive roots/ADS/`.lnk` assumptions, directories report size 0, a symlink keeps its own `lstat` size and is classified by its target, broken symlinks are listed (not hidden), hidden entries are reported and never filtered by the layer, an unreadable directory is an error result and never an empty list, and a per-entry failure never aborts a listing or batch operation. Ask the operational question ("will this work for this process") with `access(2)`; report the entry's own permissions from the `lstat` mode bits. Do not reintroduce `QFileInfo::isReadable()`/`isExecutable()` as permission reporting — they are `access(2)` checks — and do not use `QFileInfo::exists(path)` for no-follow existence (it follows symlinks in Qt 6; use `files::fs::existsNoFollow`, which calls `lstat(2)`). On writes (`file_operations.{h,cpp}`): never silently overwrite (default `ConflictPolicy::Fail`), never dereference symlinks during copy or recursive delete, pre-flight freedesktop Trash before `QFile::moveToTrash` (Qt 6.5's empty-`QDir` bug moves files into `cwd` when no trash dir can be created), and never fall back from failed trash to permanent deletion (`trashItems` and `deleteItemsPermanently` must stay separate entry points).
-- Test only against in-memory models or disposable temporary fixtures. Never point a test or a manual run at a real home directory.
-- When adding Qt-dependent tests, register them with CTest in `linux/CMakeLists.txt` and make them runnable headlessly (`QCoreApplication` + in-memory model, no display).
+### Code & reference integrity
+- Keep `src/` completely intact; never remove, move, or modify reference files during migration.
+- Keep `linux/src/main.cpp` runnable and warning-free (`-Wall -Wextra -Wpedantic`) at all times; never leave it half-wired to a new layer.
+- Follow `.editorconfig` (LF line endings for Linux C++/CMake/docs), inspect the smallest relevant area first, do not read/edit generated `bin/` or `obj/` trees, and keep diffs focused.
+- Record why any new external dependency is needed, its license/source, maintenance, and build impact before adopting it.
 
-## Environment notes (verified)
+### Sorting & view/model index invariants (`linux/src/core/`)
+- Never pass the reference-derived `NameComparison` to `std::sort`, `lessThan`, or any Qt sorting API — it is not a strict weak ordering. All Name, Size, and Date modified ordering goes through the batch rank computation in `NameOrderProxyModel` using raw byte/timestamp keys (never display strings), with directory grouping kept first in both directions. Type still mirrors `QFileSystemModel::sort()` (documented gap).
+- Keep all view-facing operations on proxy indexes and all source-model calls on source indexes, crossing only via `ShellPane::toSource()` / `toProxy()`.
 
-- The sandbox has **no** Qt6, CMake, ICU headers, Hyprland, or Wayland session in its base image.
-- Core and CTest checks *can* still be run by building Qt from source: the pinned `qtbase` tag is downloadable from `codeload.github.com`, and CMake/Ninja can be installed into a Python venv from PyPI. A local `-static` Qt 6.5.3 build was used successfully for compile, CTest, and headless (`QT_QPA_PLATFORM=offscreen`) runs. See `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment" for the exact recipe before spending time rediscovering it.
-- A Qt build configured with `-no-icu` **cannot** honor case-insensitive collation and will fail collation-dependent tests. That is an environment limitation, not a code defect; state it as such and always re-check against an ICU-enabled Qt. **`linux/tools/icu-recheck.py` does that re-check** — it parses `linux/CMakeLists.txt`, builds every CTest target against the ICU runtime in the `PySide6-Essentials==6.5.3` wheel, and runs them offscreen. Do not rebuild that procedure by hand; if a new target breaks it, fix the script. Its header lists the wheel download/extract steps. Add a new test target and it is picked up automatically.
-- The sandbox has only `C`/`C.utf8` locales. Locale-dependent ordering differences on a real Omarchy install are therefore unverified, always.
-- Build artifacts outside the repository (`/tmp`) do **not** persist between sessions. Re-create the toolchain and re-run checks rather than citing earlier results for new code.
+### Filesystem foundation invariants (`linux/src/fs/`)
+- **Paths & metadata (`path_semantics`, `entry_metadata`, `directory_enumeration`):** `/`-only separators; case-sensitive byte-exact comparison; no drive roots, ADS, or `.lnk` assumptions; directories report size `0`; symlinks keep their own `lstat` size and classify by target; broken symlinks are listed with `SymlinkState::Broken` (never hidden); dotfiles are reported and never filtered by the `fs` layer; an unreadable directory returns a typed `DirectoryError` (never an empty list); a per-entry error never aborts a listing or batch.
+- **POSIX checks vs Qt helpers:** check operational capability for the current process with `access(2)` and report permission bits from `lstat(2)` `st_mode` (never use `QFileInfo::isReadable()` / `isExecutable()` as permission metadata). Never use `QFileInfo::exists(path)` for no-follow existence — in Qt 6 it runs `stat(2)` and returns `false` on broken symlinks; always use `files::fs::existsNoFollow()` (`::lstat(2)`).
+- **Safe writes (`file_operations`):** default conflict policy is `ConflictPolicy::Fail` (never silently overwrite); regular-file `Overwrite` stages into a sibling temp file before atomic `rename(2)`; copy and recursive permanent delete never dereference symlinks; `trashItems()` pre-validates freedesktop Trash before calling `QFile::moveToTrash` (preventing Qt 6.5's empty-`QDir("")` bug that moves files into `cwd`) and **never** falls back to permanent deletion; `trashItems()` and `deleteItemsPermanently()` must remain separate entry points; `sandboxRoot` containment fails closed unless `allowUnboundedPaths` is explicitly set.
 
-## Work style
+### Testing & safety
+- Test **only** against in-memory models or disposable `QTemporaryDir` fixtures (`/tmp`, `/dev/shm`). Never point tests or prototype runs at a real user/home directory or real system Trash.
+- Register every Qt test target with CTest in `linux/CMakeLists.txt` and keep it headless (`QCoreApplication`, or `QT_QPA_PLATFORM=offscreen` for widget tests).
 
-Work in small, independently reviewable modules. Establish a known-good baseline and acceptance criteria before implementation. Keep the reference app intact. User-facing modules require tests and UI/UX parity evidence; a successful compile alone is not completion. Ask before changing product scope, UI/UX, supported targets, settings/data compatibility, or architecture. Do not present a partial migration as feature-complete.
+## Sandbox verification environment
+
+- The base sandbox image has no Qt6, CMake, ICU headers, Hyprland, or Wayland session, and `/tmp` does **not** persist across sessions. Rebuild the `/tmp` toolchain every session (`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment") and re-run all checks rather than citing prior session output.
+- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **6/7 green**).
+- Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **7/7 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
+- Desktop/Wayland/Omarchy verification is deferred by user instruction until after the full migration. State unverified items plainly in every slice doc and never present a partial migration as feature-complete.

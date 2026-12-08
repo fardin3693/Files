@@ -178,10 +178,11 @@ cmake --build linux/build -j
 ctest --test-dir linux/build --output-on-failure
 ```
 
-`name-order-proxy`, `sort-parity`, and `fs-foundation` need no display: they use
-`QCoreApplication`, in-memory models, and disposable `QTemporaryDir` fixtures.
-`sort-parity-view` uses `QApplication` offscreen. No test or manual run may point
-at a real home directory.
+`deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`, and
+`fs-operations` need no display: they use `QCoreApplication`, in-memory models,
+and disposable `QTemporaryDir` fixtures. `sort-parity-view` uses `QApplication`
+offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run may point at a
+real home directory or real user Trash.
 
 For the ICU-enabled re-check (a `-no-icu` Qt cannot do case-insensitive
 collation), use the checked-in helper rather than rebuilding the procedure by

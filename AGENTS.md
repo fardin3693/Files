@@ -20,6 +20,7 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
    - [`docs/OMARCHY-FS-OPERATIONS-SLICE.md`](docs/OMARCHY-FS-OPERATIONS-SLICE.md) — Module 4 slice 2: safe copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment.
    - [`docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`](docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md) — Module 4 slice 3: inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery.
    - [`docs/OMARCHY-FS-WIRING-SLICE.md`](docs/OMARCHY-FS-WIRING-SLICE.md) — Module 4 slice 4: `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` sidebar + sandboxed `renameItem`/`trashItems` wired into `linux/src/main.cpp` replacing `QFileSystemModel`.
+   - [`docs/OMARCHY-SETTINGS-INVENTORY.md`](docs/OMARCHY-SETTINGS-INVENTORY.md) — Module 5 slice 1: source-verified settings catalog and Linux storage/schema/recovery contract; the settings engine and UI are not implemented yet.
 
 ## Repository-wide rules
 

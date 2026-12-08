@@ -157,6 +157,11 @@ void testUnescapeMountInfoField()
                QStringLiteral("/not\\octal"), "B3 a non-octal escape is kept literally");
     checkEqual(unescapeMountInfoField(QStringLiteral("/a\\08b")),
                QStringLiteral("/a\\08b"), "B3 an out-of-range digit (8) is not decoded");
+    checkEqual(unescapeMountInfoField(QStringLiteral("/a\\777b")),
+               QStringLiteral("/a\\777b"), "B3 an octal value > 255 (\\777) is kept literally");
+    checkEqual(unescapeMountInfoField(QStringLiteral("/mnt/\\303\\244")),
+               QString::fromUtf8("/mnt/\xc3\xa4"),
+               "B3 multi-byte UTF-8 octal sequence (\\303\\244) decodes as UTF-8");
     checkEqual(unescapeMountInfoField(QString()),
                QString(), "B3 an empty field stays empty");
 }

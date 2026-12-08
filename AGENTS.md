@@ -18,7 +18,8 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
    - [`docs/OMARCHY-SORT-PARITY-SLICE.md`](docs/OMARCHY-SORT-PARITY-SLICE.md) — Module 3 Size/Date ordering, classification predicate, B1–B10 results.
    - [`docs/OMARCHY-FS-FOUNDATION-SLICE.md`](docs/OMARCHY-FS-FOUNDATION-SLICE.md) — Module 4 slice 1: Linux path semantics, entry metadata, non-recursive enumeration, error taxonomy.
    - [`docs/OMARCHY-FS-OPERATIONS-SLICE.md`](docs/OMARCHY-FS-OPERATIONS-SLICE.md) — Module 4 slice 2: safe copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment.
-  - [`docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`](docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md) — Module 4 slice 3: inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery.
+   - [`docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`](docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md) — Module 4 slice 3: inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery.
+   - [`docs/OMARCHY-FS-WIRING-SLICE.md`](docs/OMARCHY-FS-WIRING-SLICE.md) — Module 4 slice 4: `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` sidebar + sandboxed `renameItem`/`trashItems` wired into `linux/src/main.cpp` replacing `QFileSystemModel`.
 
 ## Repository-wide rules
 
@@ -29,8 +30,10 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 - Record why any new external dependency is needed, its license/source, maintenance, and build impact before adopting it.
 
 ### Sorting & view/model index invariants (`linux/src/core/`)
-- Never pass the reference-derived `NameComparison` to `std::sort`, `lessThan`, or any Qt sorting API — it is not a strict weak ordering. All Name, Size, and Date modified ordering goes through the batch rank computation in `NameOrderProxyModel` using raw byte/timestamp keys (never display strings), with directory grouping kept first in both directions. Type still mirrors `QFileSystemModel::sort()` (documented gap).
-- Keep all view-facing operations on proxy indexes and all source-model calls on source indexes, crossing only via `ShellPane::toSource()` / `toProxy()`.
+- Never pass the reference-derived `NameComparison` to `std::sort`, `lessThan`, or any Qt sorting API — it is not a strict weak ordering. All Name, Size, and Date modified ordering goes through the batch rank computation in `NameOrderProxyModel` using raw byte/timestamp keys (never display strings), with directory grouping kept first in both directions.
+- `FsEntryModel` (`linux/src/core/fs_entry_model.{h,cpp}`) owns **no ordering** (`FsEntryModel::sort()` is an intentional no-op); `Type` mirrors source enumeration order until Module 6 MIME/archive type labels are wired (documented gap).
+- Keep all view-facing operations on proxy indexes and all source-model calls on source indexes, crossing only via `ShellPane::toSource()` / `NameOrderProxyModel::mapToSource()`.
+- `FsEntryModel` owns a single `DirectoryWatcher` and uses its coalescing window directly (never layer a second debounce timer on top); navigation drops the previous watch before installing the new one (`watchCount() <= 1`), `rescanRequired`/`QueueOverflow`/`WatchInvalidated` reconcile via `listDirectory()`, and `formatDriveSummary()` displays capacity if and only if `MountInfo::hasCapacity()` is true.
 
 ### Filesystem foundation invariants (`linux/src/fs/`)
 - **Paths & metadata (`path_semantics`, `entry_metadata`, `directory_enumeration`):** `/`-only separators; case-sensitive byte-exact comparison; no drive roots, ADS, or `.lnk` assumptions; directories report size `0`; symlinks keep their own `lstat` size and classify by target; broken symlinks are listed with `LinkState::Broken` (never hidden); dotfiles are reported and never filtered by the `fs` layer; an unreadable directory returns a typed `DirectoryError` (never an empty list); a per-entry error never aborts a listing or batch.
@@ -43,11 +46,17 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
     directory deleted/moved/unmounted) means the caller re-enumerates with
     `listDirectory` and reconciles. A batch-size cap defers events; it never
     sets the flag and never drops an event.
-  - Coalescing is a **net effect**, not a rank: `Deleted` subsumes every other
-    kind for that path, `Renamed` subsumes `Created`, `Created` subsumes
-    `MovedIn`, `MovedOut` subsumes `Modified`, and the rest accumulate. Never
-    collapse `Created` away when a `Modified` follows — a delta-consuming view
-    would then never learn the row exists.
+  - Coalescing is a **net effect**, not a rank: `QSocketNotifier::activated`
+    drains the kernel fd (`drainKernel`) and arms `coalesceTimer` without
+    short-circuiting the coalescing window, and a `maxEventsPerBatch` tail
+    re-arms `coalesceTimer` so deferred events never stall. `Deleted` subsumes
+    earlier kinds unless the entry is re-created/renamed back into place inside
+    the same window (which nets to `Modified`/`Renamed`), same-window
+    `Created`-then-`Renamed` nets to `Created(newName)`, multi-hop renames chain
+    into one `Renamed(first -> last)`, `Created` subsumes `MovedIn`, `MovedOut`
+    subsumes `Modified`, and the rest accumulate. Never collapse `Created` away
+    when a `Modified` follows — a delta-consuming view would then never learn
+    the row exists.
   - `start()` is idempotent and `stop()` is final: no signal after `stop()`
     returns, and every descriptor/watch is released. Watch ids are allocated by
     the layer (never the kernel's `wd`, which the kernel reuses after
@@ -73,6 +82,6 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 ## Sandbox verification environment
 
 - The base sandbox image has no Qt6, CMake, ICU headers, Hyprland, or Wayland session, and `/tmp` does **not** persist across sessions. Rebuild the `/tmp` toolchain every session (`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment") and re-run all checks rather than citing prior session output.
-- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **8/9 green**: `deterministic-order`, `fs-foundation`, `fs-operations`, `fs-mounts`, `fs-watcher`, `name-order-proxy`, `sort-parity`, `sort-parity-view`).
-- Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **9/9 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
+- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **9/10 green**: `deterministic-order`, `fs-foundation`, `fs-operations`, `fs-mounts`, `fs-watcher`, `name-order-proxy`, `sort-parity`, `sort-parity-view`, `fs-wiring`).
+- Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **10/10 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
 - Desktop/Wayland/Omarchy verification is deferred by user instruction until after the full migration. State unverified items plainly in every slice doc and never present a partial migration as feature-complete.

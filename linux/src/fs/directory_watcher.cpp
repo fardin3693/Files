@@ -325,6 +325,20 @@ struct DirectoryWatcher::Private {
     {
         armCoalesceTimer();
         Slot &slot = slotFor(watchId, name);
+        if (kind == WatchEventKind::Created || kind == WatchEventKind::MovedIn) {
+            if (slot.has(WatchEventKind::Deleted) || slot.has(WatchEventKind::MovedOut)) {
+                // Re-created inside the same window after being deleted or
+                // moved out: the entry had already existed before the window
+                // and exists again now, so net effect is Modified (plus any
+                // new metadata), not Deleted.
+                slot.clear(WatchEventKind::Deleted);
+                slot.clear(WatchEventKind::MovedOut);
+                slot.set(WatchEventKind::Modified);
+                slot.isDirectory = slot.isDirectory || isDirectory;
+                slot.normalize();
+                return;
+            }
+        }
         slot.set(kind);
         slot.isDirectory = slot.isDirectory || isDirectory;
         if (kind == WatchEventKind::Renamed && !oldName.isEmpty())
@@ -408,31 +422,57 @@ struct DirectoryWatcher::Private {
                 if (from.watchId == watchId) {
                     // Rename inside one watched directory: one event carrying
                     // both names, with the old name's slot folded away.
-                    Slot &slot = slotFor(watchId, name);
-                    slot.set(WatchEventKind::Renamed);
-                    slot.oldName = from.name;
-                    slot.isDirectory = slot.isDirectory || isDirectory;
-                    slot.normalize();
-                    // Remove any pending slot for the old name: the rename
-                    // event supersedes it (a Created on the old name that was
-                    // still pending must not survive as a ghost row).
+                    QString effectiveOldName = from.name;
                     const QPair<int, QString> oldKey(watchId, from.name);
                     const auto oldIndex = slotIndex.constFind(oldKey);
+                    bool oldAppearedThisWindow = false;
                     if (oldIndex != slotIndex.constEnd()) {
                         Slot &oldSlot = pendingSlots[oldIndex.value()];
-                        if (!oldSlot.has(WatchEventKind::Deleted)
-                            && !oldSlot.has(WatchEventKind::MovedIn)) {
+                        if (!oldSlot.has(WatchEventKind::Deleted)) {
+                            oldAppearedThisWindow = oldSlot.has(WatchEventKind::Created)
+                                                    || oldSlot.has(WatchEventKind::MovedIn);
+                            if (oldSlot.has(WatchEventKind::Renamed) && !oldSlot.oldName.isEmpty()) {
+                                // Chain A -> B -> C inside one window into a
+                                // single Renamed(A -> C) rather than leaving an
+                                // obsolete Renamed(A -> B) for the vanished B.
+                                effectiveOldName = oldSlot.oldName;
+                            }
                             oldSlot.clear(WatchEventKind::Created);
+                            oldSlot.clear(WatchEventKind::MovedIn);
                             oldSlot.clear(WatchEventKind::Modified);
                             oldSlot.clear(WatchEventKind::AttributesChanged);
+                            oldSlot.clear(WatchEventKind::Renamed);
+                            oldSlot.oldName.clear();
                             oldSlot.watchInvalidated = false;
-                            if (!oldSlot.has(WatchEventKind::Renamed)) {
-                                // Nothing left to report for the old name.
-                                slotIndex.remove(oldKey);
-                                oldSlot = Slot();
-                            }
+                            slotIndex.remove(oldKey);
+                            oldSlot = Slot();
                         }
                     }
+
+                    Slot &slot = slotFor(watchId, name);
+                    if (oldAppearedThisWindow) {
+                        // Created or moved-in as A then renamed to B inside one
+                        // window: no row for A ever reached the caller, so the
+                        // net effect is Created(B).
+                        slot.set(WatchEventKind::Created);
+                    } else if (effectiveOldName == name) {
+                        // A -> B -> A inside one window: the entry stayed at A
+                        // and may have changed metadata/contents.
+                        slot.clear(WatchEventKind::Deleted);
+                        slot.set(WatchEventKind::Modified);
+                    } else {
+                        // If `name` previously existed and was deleted/moved
+                        // out in this window, `Renamed(effectiveOldName -> name)`
+                        // replaces it cleanly; clear Deleted/MovedOut so
+                        // normalize() does not collapse the surviving rename
+                        // into Deleted(name).
+                        slot.clear(WatchEventKind::Deleted);
+                        slot.clear(WatchEventKind::MovedOut);
+                        slot.set(WatchEventKind::Renamed);
+                        slot.oldName = effectiveOldName;
+                    }
+                    slot.isDirectory = slot.isDirectory || isDirectory;
+                    slot.normalize();
                 } else {
                     // Rename between two watched directories: the pair cannot
                     // be represented by one event, so it becomes a move-out on
@@ -619,6 +659,9 @@ struct DirectoryWatcher::Private {
             for (int i = 0; i < pendingSlots.size(); ++i)
                 slotIndex.insert(QPair<int, QString>(pendingSlots[i].watchId,
                                                      pendingSlots[i].name), i);
+            // Re-arm the coalescing timer so the deferred tail is delivered on
+            // the next tick even if no further kernel events arrive.
+            armCoalesceTimer();
         } else {
             pendingSlots.clear();
             slotIndex.clear();
@@ -695,7 +738,7 @@ bool DirectoryWatcher::start()
 
     d->notifier = new QSocketNotifier(d->fd, QSocketNotifier::Read, this);
     QObject::connect(d->notifier, &QSocketNotifier::activated, this,
-                     [this]() { flush(); });
+                     [this]() { d->drainKernel(); });
 
     d->coalesceTimer = new QTimer(this);
     d->coalesceTimer->setSingleShot(true);

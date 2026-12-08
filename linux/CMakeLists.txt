@@ -51,11 +51,22 @@ target_link_libraries(files-fs-foundation PUBLIC Qt6::Core)
 target_include_directories(files-fs-foundation PUBLIC src/fs)
 files_enable_warnings(files-fs-foundation)
 
+# Module 4, slice 4 shell-model adapter: EntryMetadata + DirectoryWatcher table
+# model and read-only Drives formatting, wired to NameOrderProxyModel in the
+# prototype shell and headless offscreen tests.
+add_library(files-shell-model STATIC
+    src/core/fs_entry_model.cpp
+)
+target_link_libraries(files-shell-model PUBLIC Qt6::Widgets files-name-sort-core files-fs-foundation)
+target_include_directories(files-shell-model PUBLIC src/core src/fs)
+files_enable_warnings(files-shell-model)
+
 add_executable(files-linux-prototype
     src/main.cpp
 )
 
-target_link_libraries(files-linux-prototype PRIVATE Qt6::Widgets files-name-sort-core)
+target_link_libraries(files-linux-prototype PRIVATE Qt6::Widgets files-shell-model)
+target_include_directories(files-linux-prototype PRIVATE src)
 files_enable_warnings(files-linux-prototype)
 
 # Leave QT_QPA_PLATFORM unset by default so Qt selects the active session.
@@ -144,6 +155,19 @@ if(BUILD_TESTING)
     add_test(NAME sort-parity-view COMMAND sort-parity-view-test)
     set_tests_properties(sort-parity-view PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # Module 4, slice 4: end-to-end headless & offscreen widget verification for
+    # FsEntryModel + NameOrderProxyModel + DirectoryWatcher + discoverMounts() +
+    # sandboxed renameItem/trashItem on disposable QTemporaryDir fixtures.
+    add_executable(fs-wiring-test
+        tests/fs_wiring_test.cpp
+        tests/offscreen_platform_plugin.cpp
+    )
+    target_link_libraries(fs-wiring-test PRIVATE files-shell-model Qt6::Widgets)
+    target_include_directories(fs-wiring-test PRIVATE tests)
+    files_enable_warnings(fs-wiring-test)
+    add_test(NAME fs-wiring COMMAND fs-wiring-test)
+    set_tests_properties(fs-wiring PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # A statically built Qt resolves platform plugins at build time; link the
     # offscreen plugin explicitly when the Qt we found is static (recipe in
     # docs/OMARCHY-NAME-SORT-SLICE.md). Shared Qt loads it at runtime and the
@@ -159,11 +183,13 @@ if(BUILD_TESTING)
             HINTS "${_files_qt_prefix}/plugins/platforms"
             NO_DEFAULT_PATH)
         if(FILES_QT_OFFSCREEN_PLUGIN)
-            target_compile_definitions(sort-parity-view-test PRIVATE FILES_STATIC_QT_OFFSCREEN=1)
-            target_link_libraries(sort-parity-view-test PRIVATE ${FILES_QT_OFFSCREEN_PLUGIN})
+            foreach(_offscreen_target IN ITEMS sort-parity-view-test fs-wiring-test)
+                target_compile_definitions(${_offscreen_target} PRIVATE FILES_STATIC_QT_OFFSCREEN=1)
+                target_link_libraries(${_offscreen_target} PRIVATE ${FILES_QT_OFFSCREEN_PLUGIN})
+            endforeach()
         else()
             message(WARNING "Static Qt found but libqoffscreen was not; "
-                            "sort-parity-view-test may fail to start headlessly")
+                            "offscreen view tests may fail to start headlessly")
         endif()
     endif()
 endif()

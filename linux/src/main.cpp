@@ -1,13 +1,14 @@
 // Files — Omarchy Linux architecture prototype (narrow shell slice)
 // Stack: C++ + Qt6. See docs/OMARCHY-ARCHITECTURE-DECISION.md §7.
-// Scope: tabs + omnibar + pinned sidebar + Details view + status bar.
-// Reference: docs/OMARCHY-BASELINE-INVENTORY.md §3.
+// Scope: tabs + omnibar + pinned & read-only Drives sidebar + Details view + status bar.
+// Reference: docs/OMARCHY-BASELINE-INVENTORY.md §3, docs/OMARCHY-FS-WIRING-SLICE.md.
 //
-// SAFETY: starts in an ephemeral 1,000-file QTemporaryDir fixture, restricts
-// navigation/rename/trash operations to that fixture, and removes the fixture
-// on normal exit. Do not use this prototype to manage personal files.
-// Build/run must be verified by the user on Omarchy/Wayland; this sandbox has
-// no Qt6, CMake, Hyprland, or Wayland session.
+// SAFETY: starts in an ephemeral 1,000-file QTemporaryDir fixture, routes
+// enumeration/watching/rename/trash through files-fs-foundation (`src/fs/`),
+// restricts every browsed/renamed/trashed path to that fixture (including an
+// isolated XDG_DATA_HOME Trash directory inside the fixture), and removes the
+// fixture on normal exit. Do not use this prototype to manage personal files.
+// Desktop/Wayland/Omarchy execution is deferred until after the full migration.
 
 #include <QAbstractItemDelegate>
 #include <QAbstractItemView>
@@ -17,12 +18,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDevice>
-#include <QFileInfo>
-#include <QFileSystemModel>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
@@ -38,13 +39,17 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <unistd.h>
+
+#include "core/fs_entry_model.h"
 #include "core/name_order_proxy_model.h"
+#include "fs/directory_enumeration.h"
+#include "fs/entry_metadata.h"
+#include "fs/file_operations.h"
+#include "fs/mount_discovery.h"
+#include "fs/path_semantics.h"
 
 namespace {
-
-// Name, Size, and Date modified sorting go through the reference-derived
-// batch ordering instead of Qt's own comparator; the Type column keeps Qt's
-// file-system-model sorting.
 
 bool createTemporaryFixture(const QString &rootPath, QString *error)
 {
@@ -52,6 +57,26 @@ bool createTemporaryFixture(const QString &rootPath, QString *error)
     for (const QString &name : {QStringLiteral("Folder A"), QStringLiteral("Folder B")}) {
         if (!root.mkpath(name)) {
             *error = QObject::tr("Could not create fixture folder: %1").arg(name);
+            return false;
+        }
+    }
+
+    // Representative dotfile and broken symlink inside the disposable fixture
+    // so C3 (dotfiles + broken symlinks visible and dimmed) holds on launch as
+    // well as in automated tests. Both stay strictly inside `rootPath`.
+    {
+        QFile dotfile(root.filePath(QStringLiteral(".fixture-hidden")));
+        if (!dotfile.open(QIODevice::WriteOnly)
+            || dotfile.write("hidden fixture note\n") < 0) {
+            *error = QObject::tr("Could not create fixture dotfile.");
+            return false;
+        }
+    }
+    {
+        const QByteArray target = QFile::encodeName(QStringLiteral("missing-fixture-target.txt"));
+        const QByteArray linkPath = QFile::encodeName(root.filePath(QStringLiteral("broken-fixture-link")));
+        if (::symlink(target.constData(), linkPath.constData()) != 0) {
+            *error = QObject::tr("Could not create fixture broken symlink.");
             return false;
         }
     }
@@ -87,105 +112,40 @@ bool createTemporaryFixture(const QString &rootPath, QString *error)
     return true;
 }
 
-class SafeFileSystemModel final : public QFileSystemModel {
-public:
-    explicit SafeFileSystemModel(const QString &sandboxRoot, QObject *parent = nullptr)
-        : QFileSystemModel(parent),
-          m_sandboxRoot(QFileInfo(sandboxRoot).canonicalFilePath())
-    {
-        // Editing is granted only for the single row explicitly armed by F2.
-        setReadOnly(false);
-    }
-
-    Qt::ItemFlags flags(const QModelIndex &index) const override
-    {
-        Qt::ItemFlags itemFlags = QFileSystemModel::flags(index);
-        itemFlags &= ~Qt::ItemIsEditable;
-        if (index.isValid() && filePath(index) == m_renameCandidate)
-            itemFlags |= Qt::ItemIsEditable;
-        return itemFlags;
-    }
-
-    bool setData(const QModelIndex &index, const QVariant &value, int role = Qt::EditRole) override
-    {
-        if (role != Qt::EditRole)
-            return QFileSystemModel::setData(index, value, role);
-
-        const QString path = filePath(index);
-        if (path.isEmpty() || path != m_renameCandidate || !isWithinSandbox(path)) {
-            m_renameCandidate.clear();
-            return false;
-        }
-
-        const bool renamed = QFileSystemModel::setData(index, value, role);
-        m_renameCandidate.clear();
-        return renamed;
-    }
-
-    bool isWithinSandbox(const QString &path) const
-    {
-        if (m_sandboxRoot.isEmpty())
-            return false;
-
-        const QString canonicalPath = QFileInfo(path).canonicalFilePath();
-        if (canonicalPath.isEmpty())
-            return false;
-        if (canonicalPath == m_sandboxRoot)
-            return true;
-
-        const QString rootPrefix = m_sandboxRoot.endsWith(QDir::separator())
-            ? m_sandboxRoot
-            : m_sandboxRoot + QDir::separator();
-        return canonicalPath.startsWith(rootPrefix);
-    }
-
-    bool armRename(const QModelIndex &index)
-    {
-        const QString path = filePath(index);
-        if (path.isEmpty() || !isWithinSandbox(path))
-            return false;
-        m_renameCandidate = path;
-        return true;
-    }
-
-    void cancelRename() { m_renameCandidate.clear(); }
-    QString sandboxRoot() const { return m_sandboxRoot; }
-
-private:
-    QString m_sandboxRoot;
-    QString m_renameCandidate;
-};
-
 class ShellPane final : public QWidget {
     Q_OBJECT
 public:
     explicit ShellPane(const QString &sandboxRoot, QWidget *parent = nullptr)
         : QWidget(parent),
-          m_sandboxRoot(QFileInfo(sandboxRoot).canonicalFilePath())
+          m_sandboxRoot(files::fs::canonicalPath(sandboxRoot))
     {
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
 
-        m_model = new SafeFileSystemModel(m_sandboxRoot, this);
+        m_model = new files::core::FsEntryModel(m_sandboxRoot, this);
         m_proxy = new files::core::NameOrderProxyModel(this);
         m_proxy->setNameProviders(
             [this](const QModelIndex &index) { return m_model->fileName(index); },
             [this](const QModelIndex &index) { return m_model->isDir(index); });
-        // Sort keys come from raw file properties, never from the localized
+        // Sort keys come from raw EntryMetadata fields, never from localized
         // Size/Date display cells. Directories are pinned to size 0 inside the
-        // core (the reference reports FileSizeBytes = 0 for folders), so the
-        // size provider is only consulted for file entries.
+        // core (the reference reports FileSizeBytes = 0 for folders).
         m_proxy->setSortKeyProviders(
-            [this](const QModelIndex &index) { return m_model->fileInfo(index).size(); },
+            [this](const QModelIndex &index) { return m_model->sizeBytes(index); },
             [this](const QModelIndex &index) { return m_model->lastModified(index); });
         m_proxy->setSourceModel(m_model);
 
-        // QFileSystemModel's rename keeps the node where it is, emits only
-        // fileRenamed, and its own sort() returns early when the column and
-        // order are unchanged, so the view must trigger the re-rank itself.
-        // A rename also changes the name tie-break used by Size/Date sorting.
-        connect(m_model, &QFileSystemModel::fileRenamed, m_proxy,
-                &files::core::NameOrderProxyModel::handleNamesChanged);
+        connect(m_model, &files::core::FsEntryModel::renameFailed, this,
+                [this](const files::fs::ItemResult &result) {
+                    QMessageBox::warning(
+                        this, tr("Rename failed"),
+                        tr("Could not rename item:\n%1").arg(result.error.message));
+                });
+
+        connect(m_model, &files::core::FsEntryModel::watchErrorOccurred, this,
+                [this](const files::fs::WatchError &error) {
+                    statusMessage(tr("Directory watch warning: %1").arg(error.message));
+                });
 
         m_view = new QTableView(this);
         m_view->setAccessibleName(tr("Folder contents"));
@@ -232,34 +192,37 @@ public:
 
     QString currentPath() const
     {
-        const QModelIndex rootIndex = m_view->rootIndex();
-        const QString path = rootIndex.isValid() ? m_model->filePath(toSource(rootIndex)) : QString();
+        const QString path = m_model->rootPath();
         return path.isEmpty() ? m_sandboxRoot : path;
     }
 
     bool navigateTo(const QString &path)
     {
-        const QFileInfo info(path);
-        const QString canonicalPath = info.canonicalFilePath();
-        if (!info.exists() || !info.isDir()) {
+        if (path.isEmpty() || !files::fs::isDirectoryPath(path)) {
             QMessageBox::warning(this, tr("Cannot navigate"), tr("Folder not found:\n%1").arg(path));
             return false;
         }
-        if (!m_model->isWithinSandbox(canonicalPath)) {
+        if (!m_model->isWithinSandbox(path)) {
             QMessageBox::warning(this, tr("Prototype sandbox"),
                                  tr("Navigation is limited to the temporary test fixture."));
             return false;
         }
 
-        const QModelIndex sourceRoot = m_model->setRootPath(canonicalPath);
-        // The view always speaks proxy indexes, including for its root item.
-        m_view->setRootIndex(toProxy(sourceRoot));
-        emit navigated(canonicalPath);
+        files::fs::DirectoryError dirError;
+        if (!m_model->setRootPath(path, &dirError)) {
+            QMessageBox::warning(this, tr("Cannot open folder"),
+                                 tr("Could not list folder:\n%1\n\n%2")
+                                     .arg(path, dirError.message));
+            return false;
+        }
+
+        emit navigated(m_model->rootPath());
         return true;
     }
 
 signals:
     void navigated(const QString &path);
+    void temporaryMessage(const QString &message);
 
 private:
     void activate(const QModelIndex &proxyIndex)
@@ -267,6 +230,10 @@ private:
         const QModelIndex index = toSource(proxyIndex);
         if (m_model->isDir(index)) {
             navigateTo(m_model->filePath(index));
+            return;
+        }
+        if (m_model->isBrokenLink(index)) {
+            statusMessage(tr("Broken symbolic link target does not exist."));
             return;
         }
         statusMessage(tr("Opening files is outside this prototype's scope."));
@@ -279,8 +246,6 @@ private:
             return;
 
         const QModelIndex nameIndex = current.siblingAtColumn(0);
-        // armRename and edit both take indexes from the view's model, so the
-        // model checks the name it will actually write to.
         if (!m_model->armRename(toSource(nameIndex))) {
             QMessageBox::warning(this, tr("Rename unavailable"),
                                  tr("Only items in the temporary test fixture can be renamed."));
@@ -298,33 +263,45 @@ private:
 
         const int answer = QMessageBox::question(
             this, tr("Move to trash?"),
-            tr("Move %n fixture item(s) to the system trash?", nullptr, rows.size()),
+            tr("Move %n fixture item(s) to the sandbox trash?", nullptr, rows.size()),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (answer != QMessageBox::Yes)
             return;
 
-        QStringList failures;
-        for (const QModelIndex &proxyIndex : rows) {
-            const QModelIndex index = toSource(proxyIndex);
-            const QString path = m_model->filePath(index);
-            QString pathInTrash;
-            if (!m_model->isWithinSandbox(path) || !QFile::moveToTrash(path, &pathInTrash))
-                failures.append(path);
-        }
-        if (!failures.isEmpty()) {
+        QStringList selectedPaths;
+        selectedPaths.reserve(rows.size());
+        for (const QModelIndex &proxyIndex : rows)
+            selectedPaths.append(m_model->filePath(toSource(proxyIndex)));
+
+        files::fs::OperationOptions opOptions;
+        opOptions.sandboxRoot = m_sandboxRoot;
+        const files::fs::OperationResult result =
+            files::fs::trashItems(selectedPaths, opOptions);
+
+        if (result.anyFailed()) {
+            QString firstFailedPath;
+            QString firstFailedReason;
+            for (const files::fs::ItemResult &item : result.items) {
+                if (!item.succeeded()) {
+                    firstFailedPath = item.sourcePath;
+                    firstFailedReason = item.error.message;
+                    break;
+                }
+            }
             QMessageBox::warning(
                 this, tr("Trash unavailable"),
-                tr("Could not move %n item(s) to the system trash. No permanent-delete fallback was used.\n\nFirst item:\n%1",
-                   nullptr, failures.size()).arg(failures.constFirst()));
+                tr("Could not move %n item(s) to the trash. No permanent-delete fallback was used.\n\nFirst item:\n%1\n(%2)",
+                   nullptr, result.failedCount + result.conflictCount)
+                    .arg(firstFailedPath, firstFailedReason));
         }
     }
 
     void navigateToParent()
     {
         const QString current = currentPath();
-        if (current == m_sandboxRoot)
+        if (files::fs::samePath(current, m_sandboxRoot))
             return;
-        navigateTo(QFileInfo(current).absolutePath());
+        navigateTo(files::fs::parentPath(current));
     }
 
     void statusMessage(const QString &message)
@@ -332,25 +309,13 @@ private:
         emit temporaryMessage(message);
     }
 
-signals:
-    void temporaryMessage(const QString &message);
-
-private:
-    // Every view-facing index is a proxy index; every model call takes a source
-    // index. These two helpers are the only crossing points, so navigation,
-    // rename, and trash cannot accidentally use one where the other is needed.
     QModelIndex toSource(const QModelIndex &proxyIndex) const
     {
         return m_proxy->mapToSource(proxyIndex);
     }
 
-    QModelIndex toProxy(const QModelIndex &sourceIndex) const
-    {
-        return m_proxy->mapFromSource(sourceIndex);
-    }
-
     QString m_sandboxRoot;
-    SafeFileSystemModel *m_model = nullptr;
+    files::core::FsEntryModel *m_model = nullptr;
     files::core::NameOrderProxyModel *m_proxy = nullptr;
     QTableView *m_view = nullptr;
 };
@@ -359,7 +324,7 @@ class MainWindow final : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(const QString &fixtureRoot)
-        : m_fixtureRoot(QFileInfo(fixtureRoot).canonicalFilePath())
+        : m_fixtureRoot(files::fs::canonicalPath(fixtureRoot))
     {
         setWindowTitle(tr("Files — prototype"));
         setAccessibleName(tr("Files prototype window"));
@@ -386,19 +351,51 @@ public:
         body->setContentsMargins(0, 0, 0, 0);
         body->setSpacing(0);
 
-        m_sidebar = new QListWidget(this);
+        auto *sidebarPane = new QWidget(this);
+        sidebarPane->setMaximumWidth(260);
+        sidebarPane->setMinimumWidth(190);
+        auto *sidebarLayout = new QVBoxLayout(sidebarPane);
+        sidebarLayout->setContentsMargins(6, 6, 6, 6);
+        sidebarLayout->setSpacing(4);
+
+        auto *pinnedLabel = new QLabel(tr("Pinned"), sidebarPane);
+        QFont sectionFont = pinnedLabel->font();
+        sectionFont.setBold(true);
+        pinnedLabel->setFont(sectionFont);
+        sidebarLayout->addWidget(pinnedLabel);
+
+        m_sidebar = new QListWidget(sidebarPane);
         m_sidebar->setAccessibleName(tr("Pinned test folders"));
-        m_sidebar->setMaximumWidth(220);
-        m_sidebar->setMinimumWidth(180);
         addPinnedLocation(tr("Fixture root"), m_fixtureRoot);
-        addPinnedLocation(tr("Folder A"), QDir(m_fixtureRoot).filePath(QStringLiteral("Folder A")));
-        addPinnedLocation(tr("Folder B"), QDir(m_fixtureRoot).filePath(QStringLiteral("Folder B")));
+        addPinnedLocation(tr("Folder A"), files::fs::joinPath(m_fixtureRoot, QStringLiteral("Folder A")));
+        addPinnedLocation(tr("Folder B"), files::fs::joinPath(m_fixtureRoot, QStringLiteral("Folder B")));
         m_sidebar->setCurrentRow(0);
         connect(m_sidebar, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
             if (ShellPane *pane = activePane())
                 pane->navigateTo(item->data(Qt::UserRole).toString());
         });
-        body->addWidget(m_sidebar);
+        sidebarLayout->addWidget(m_sidebar, 1);
+
+        auto *drivesLabel = new QLabel(tr("Drives (read-only)"), sidebarPane);
+        drivesLabel->setFont(sectionFont);
+        sidebarLayout->addWidget(drivesLabel);
+
+        m_drivesList = new QListWidget(sidebarPane);
+        m_drivesList->setAccessibleName(tr("Discovered drives"));
+        m_drivesList->setSelectionMode(QAbstractItemView::SingleSelection);
+        populateDrivesSidebar();
+        connect(m_drivesList, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+            const QString mountPoint = item->data(Qt::UserRole).toString();
+            if (!mountPoint.isEmpty()) {
+                statusBar()->showMessage(
+                    tr("Read-only Drives preview (%1): prototype navigation stays inside the temporary fixture.")
+                        .arg(mountPoint),
+                    5000);
+            }
+        });
+        sidebarLayout->addWidget(m_drivesList, 1);
+
+        body->addWidget(sidebarPane);
 
         m_tabs = new QTabWidget(this);
         m_tabs->setAccessibleName(tr("Open folders"));
@@ -447,6 +444,28 @@ private:
         item->setData(Qt::UserRole, path);
     }
 
+    void populateDrivesSidebar()
+    {
+        m_drivesList->clear();
+        const files::fs::MountListing listing = files::fs::discoverMounts();
+        if (listing.failed()) {
+            auto *errItem = new QListWidgetItem(
+                tr("Drives unavailable: %1").arg(listing.cause.message), m_drivesList);
+            errItem->setFlags(Qt::ItemIsEnabled);
+            return;
+        }
+        if (listing.isEmpty()) {
+            auto *emptyItem = new QListWidgetItem(tr("No user-facing drives found"), m_drivesList);
+            emptyItem->setFlags(Qt::ItemIsEnabled);
+            return;
+        }
+        for (const files::fs::MountInfo &mount : listing.mounts) {
+            auto *item = new QListWidgetItem(files::core::formatDriveSummary(mount), m_drivesList);
+            item->setData(Qt::UserRole, mount.mountPoint);
+            item->setToolTip(QStringLiteral("%1 (%2)").arg(mount.mountPoint, mount.mountSource));
+        }
+    }
+
     ShellPane *activePane() const
     {
         return qobject_cast<ShellPane *>(m_tabs->currentWidget());
@@ -458,7 +477,9 @@ private:
         connect(pane, &ShellPane::navigated, this, [this, pane](const QString &newPath) {
             const int index = m_tabs->indexOf(pane);
             if (index >= 0) {
-                const QString label = QFileInfo(newPath).fileName();
+                const QString label = files::fs::samePath(newPath, m_fixtureRoot)
+                    ? tr("Fixture")
+                    : files::fs::baseName(newPath);
                 m_tabs->setTabText(index, label.isEmpty() ? tr("Fixture") : label);
             }
             if (pane == activePane()) {
@@ -497,6 +518,7 @@ private:
     QString m_fixtureRoot;
     QLineEdit *m_omnibar = nullptr;
     QListWidget *m_sidebar = nullptr;
+    QListWidget *m_drivesList = nullptr;
     QTabWidget *m_tabs = nullptr;
 };
 
@@ -504,17 +526,26 @@ private:
 
 int main(int argc, char *argv[])
 {
-    QApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("Files Prototype"));
-    app.setApplicationDisplayName(QStringLiteral("Files — prototype"));
-    app.setOrganizationName(QStringLiteral("Files"));
-
     QTemporaryDir fixture(QDir::tempPath() + QStringLiteral("/files-linux-prototype-XXXXXX"));
     if (!fixture.isValid()) {
+        QApplication app(argc, argv);
         QMessageBox::critical(nullptr, QObject::tr("Fixture error"),
                               QObject::tr("Could not create a temporary test fixture."));
         return 1;
     }
+
+    // Isolate freedesktop Trash inside a sibling disposable QTemporaryDir on the
+    // same filesystem BEFORE QApplication initializes QStandardPaths so Delete
+    // in the prototype never touches the user's real ~/.local/share/Trash AND
+    // never adds a `.xdg-data` folder into the listed fixture root.
+    QTemporaryDir trashHome(QDir::tempPath() + QStringLiteral("/files-linux-trash-XXXXXX"));
+    if (trashHome.isValid())
+        qputenv("XDG_DATA_HOME", QFile::encodeName(trashHome.path()));
+
+    QApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("Files Prototype"));
+    app.setApplicationDisplayName(QStringLiteral("Files — prototype"));
+    app.setOrganizationName(QStringLiteral("Files"));
 
     QString fixtureError;
     if (!createTemporaryFixture(fixture.path(), &fixtureError)) {

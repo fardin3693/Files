@@ -60,7 +60,7 @@ pacman -Q qt6-base qt6-wayland cmake
 
 Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, full 174-action system, status selection counts, archives, tags, git, previews, properties, settings migration, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets.
 
-## Filesystem foundation (Module 4, slices 1–2)
+## Filesystem foundation (Module 4, slices 1–3)
 
 `src/fs/` is a Qt Core–only static library (`files-fs-foundation`) that the shell
 does **not** use yet:
@@ -100,29 +100,68 @@ does **not** use yet:
   - Cooperative cancellation + partial-cleanup state reporting (`completedPaths`,
     `createdDirectories`, `partialPath`, `PartialCleanupState`), plus
     symlink-aware containment checks against `sandboxRoot`.
+- `directory_watcher.{h,cpp}` — `DirectoryWatcher` (`QObject`) over one
+  `inotify_init1(IN_NONBLOCK | IN_CLOEXEC)` instance, a `QSocketNotifier`, and a
+  single-shot `QTimer` coalescing window:
+  - Non-recursive watches, one per directory (`addWatch`/`removeWatch` by id or
+    path, idempotent, safe before `start()` and between batches), kernel
+    descriptor released by `stop()`; `start()` re-applies recorded watches.
+  - Structured `WatchBatch`es: `Created`, `Modified`, `AttributesChanged`,
+    `Deleted`, cookie-paired `Renamed` (both names), `MovedIn`, `MovedOut`,
+    `WatchInvalidated` (watched directory deleted/moved/unmounted) and
+    `QueueOverflow`.
+  - Coalescing is a **net effect**, so a create-then-write burst still reports
+    `Created` (not only `Modified`) and a create-then-delete nets to `Deleted`;
+    batches are capped (`maxEventsPerBatch`) and the tail defers to the next
+    flush rather than being dropped.
+  - `rescanRequired` on the batch means the deltas are provably incomplete
+    (kernel overflow, vanished watch) and the caller must re-enumerate with
+    `listDirectory` instead of trusting them.
+  - `WatchError` maps `ENOENT`/`EACCES`/`ENOTDIR`/`ENOSPC` (`max_user_watches`)/
+    `EMFILE` onto a slice-1-compatible taxonomy, and
+    `watchErrorKindFromEntryError()` bridges the two enums.
+- `mount_discovery.{h,cpp}` — `/proc/self/mountinfo` parsing plus `statvfs(3)`:
+  - Field-table parser for the variable optional-fields section before `" - "`,
+    octal unescaping (`\040`, `\011`, `\012`, `\134`, generic octal), and
+    malformed-line counting that never discards the rest of the table.
+  - `DriveKind` (`Fixed`, `Removable`, `Network`, `RamDisk`, `CdRom`, `Virtual`,
+    `Unknown`) + `MountCategory`, mapped from the reference's `DriveType`;
+    explicit pseudo-filesystem and system-path tables; `/mnt` is Fixed (Arch's
+    manual mount point), only `/dev/shm` is a user-facing ramdisk, and a real
+    filesystem bind-mounted under a system path is `Virtual`.
+  - `MountCapacity` (`totalBytes`, `freeBytes`, `availableBytes`, block size,
+    inode counts, `readOnly`/`noSuid`/`noExec`/`noDev`) with per-mount
+    structured errors (`NotFound`, `PermissionDenied`, `Stale`, `Io`,
+    `OverUnavailable`, `NotQueried`); one failed `statvfs` never aborts the scan.
+  - Volume identity is `major:minor` + the mount root, so duplicate bind mounts
+    collapse while btrfs subvolumes and subtree binds stay separate rows.
 
-Tests: `fs-foundation` and `fs-operations` (CTest, headless `QCoreApplication`,
-every fixture a disposable `QTemporaryDir`; one documented skip in
-`fs-foundation` where the sandbox forbids `chown`, and real cross-mount `EXDEV`
-coverage in `fs-operations` using `/dev/shm` tmpfs vs `/tmp` ext4).
-`docs/OMARCHY-FS-FOUNDATION-SLICE.md` and `docs/OMARCHY-FS-OPERATIONS-SLICE.md`
-record the reference mappings, decisions, B1–B7 results, verification matrices,
-and what remains unverified. **Wiring this layer into `main.cpp` is a later
-slice**, so the shell's behavior — including how it treats broken symlinks — is
-unchanged.
+Tests: `fs-foundation`, `fs-operations`, `fs-watcher`, and `fs-mounts` (CTest,
+headless `QCoreApplication`, every fixture a disposable `QTemporaryDir`,
+synthetic mountinfo strings, and raw inotify-event injection; one documented
+skip each in `fs-foundation`/`fs-mounts` where the sandbox forbids `chown`, and
+real cross-mount `EXDEV` coverage in `fs-operations` using `/dev/shm` tmpfs vs
+`/tmp` ext4). The only live system access is a read-only
+`/proc/self/mountinfo` read; no test mounts, unmounts, or writes to a real
+volume.
+`docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`,
+and `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md` record the reference mappings,
+decisions, verification matrices, and what remains unverified. **Wiring this
+layer into `main.cpp` is the next slice**, so the shell's behavior — including
+how it treats broken symlinks — is unchanged.
 
 ## Current verification status
 
-- Build: **the prototype and all seven test executables compile with no warnings**
+- Build: **the prototype and all nine test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against a Qt 6.5.3 built from the pinned `qtbase`
   tag inside the sandbox. The sandbox's own package set has no CMake or Qt6, so
   that build used a locally compiled Qt, not the distro package.
-- Tests: six of the seven CTest targets pass with that build (`deterministic-order`,
+- Tests: eight of the nine CTest targets pass with that build (`deterministic-order`,
   `name-order-proxy`, `sort-parity`, `sort-parity-view`, `fs-foundation`,
-  `fs-operations`).
+  `fs-operations`, `fs-watcher`, `fs-mounts`).
   `name-comparison` aborts there only because the sandbox Qt was configured
   without ICU, which disables case-insensitive collation ("Case insensitive
-  sorting unsupported in the posix collation implementation"). All seven pass when
+  sorting unsupported in the posix collation implementation"). All nine pass when
   re-linked against an ICU-enabled Qt 6.5.3 runtime (`PySide6-Essentials==6.5.3`
   wheel; recipe in `docs/OMARCHY-NAME-SORT-SLICE.md`).
 - Runtime: the Details view code paths were exercised headlessly
@@ -178,9 +217,9 @@ cmake --build linux/build -j
 ctest --test-dir linux/build --output-on-failure
 ```
 
-`deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`, and
-`fs-operations` need no display: they use `QCoreApplication`, in-memory models,
-and disposable `QTemporaryDir` fixtures. `sort-parity-view` uses `QApplication`
+`deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
+`fs-operations`, `fs-watcher`, and `fs-mounts` need no display: they use
+`QCoreApplication`, in-memory models, and disposable `QTemporaryDir` fixtures. `sort-parity-view` uses `QApplication`
 offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run may point at a
 real home directory or real user Trash.
 

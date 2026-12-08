@@ -18,6 +18,7 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
    - [`docs/OMARCHY-SORT-PARITY-SLICE.md`](docs/OMARCHY-SORT-PARITY-SLICE.md) — Module 3 Size/Date ordering, classification predicate, B1–B10 results.
    - [`docs/OMARCHY-FS-FOUNDATION-SLICE.md`](docs/OMARCHY-FS-FOUNDATION-SLICE.md) — Module 4 slice 1: Linux path semantics, entry metadata, non-recursive enumeration, error taxonomy.
    - [`docs/OMARCHY-FS-OPERATIONS-SLICE.md`](docs/OMARCHY-FS-OPERATIONS-SLICE.md) — Module 4 slice 2: safe copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment.
+  - [`docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`](docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md) — Module 4 slice 3: inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery.
 
 ## Repository-wide rules
 
@@ -36,6 +37,35 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 - **POSIX checks vs Qt helpers:** check operational capability for the current process with `access(2)` and report permission bits from `lstat(2)` `st_mode` (never use `QFileInfo::isReadable()` / `isExecutable()` as permission metadata). Never use `QFileInfo::exists(path)` for no-follow existence — in Qt 6 it runs `stat(2)` and returns `false` on broken symlinks; always use `files::fs::existsNoFollow()` (`::lstat(2)`).
 - **Safe writes (`file_operations`):** default conflict policy is `ConflictPolicy::Fail` (never silently overwrite); regular-file `Overwrite` stages into a sibling temp file before atomic `rename(2)`; copy and recursive permanent delete never dereference symlinks; `trashItems()` pre-validates freedesktop Trash before calling `QFile::moveToTrash` (preventing Qt 6.5's empty-`QDir("")` bug that moves files into `cwd`) and **never** falls back to permanent deletion; `trashItems()` and `deleteItemsPermanently()` must remain separate entry points; `sandboxRoot` containment fails closed unless `allowUnboundedPaths` is explicitly set.
 
+- **Watching and mounts (`directory_watcher`, `mount_discovery`):**
+  - Never watch recursively and never trust a delta set as a full statement of
+    what changed: `WatchBatch::rescanRequired` (kernel queue overflow, watched
+    directory deleted/moved/unmounted) means the caller re-enumerates with
+    `listDirectory` and reconciles. A batch-size cap defers events; it never
+    sets the flag and never drops an event.
+  - Coalescing is a **net effect**, not a rank: `Deleted` subsumes every other
+    kind for that path, `Renamed` subsumes `Created`, `Created` subsumes
+    `MovedIn`, `MovedOut` subsumes `Modified`, and the rest accumulate. Never
+    collapse `Created` away when a `Modified` follows — a delta-consuming view
+    would then never learn the row exists.
+  - `start()` is idempotent and `stop()` is final: no signal after `stop()`
+    returns, and every descriptor/watch is released. Watch ids are allocated by
+    the layer (never the kernel's `wd`, which the kernel reuses after
+    `IN_IGNORED`), and one watch per directory path.
+  - A removed, invalidated, or never-installed watch must never deliver an
+    event, and an event for an unknown descriptor is dropped silently.
+  - Pseudo filesystems and system mount paths are filtered by positive tables
+    (`isPseudoFilesystemType`, `isPseudoMountPoint`), never by prefix guessing;
+    `/mnt` is **Fixed**, not removable; only `/dev/shm` is a user-facing
+    ramdisk; a real filesystem bind-mounted under a system path is `Virtual`.
+    A failing `statvfs` is per-mount structured data and never aborts the scan,
+    and volume identity is `major:minor` + the mount root (bind duplicates
+    collapse, btrfs subvolumes and subtree binds do not).
+  - Watch and statvfs tests use `QTemporaryDir` fixtures, synthetic mountinfo
+    strings, and raw-event injection; the only live access is a read-only
+    `/proc/self/mountinfo` read. Never mount, unmount, or write to a real
+    volume.
+
 ### Testing & safety
 - Test **only** against in-memory models or disposable `QTemporaryDir` fixtures (`/tmp`, `/dev/shm`). Never point tests or prototype runs at a real user/home directory or real system Trash.
 - Register every Qt test target with CTest in `linux/CMakeLists.txt` and keep it headless (`QCoreApplication`, or `QT_QPA_PLATFORM=offscreen` for widget tests).
@@ -43,6 +73,6 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 ## Sandbox verification environment
 
 - The base sandbox image has no Qt6, CMake, ICU headers, Hyprland, or Wayland session, and `/tmp` does **not** persist across sessions. Rebuild the `/tmp` toolchain every session (`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment") and re-run all checks rather than citing prior session output.
-- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **6/7 green**).
-- Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **7/7 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
+- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **8/9 green**).
+- Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **9/9 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
 - Desktop/Wayland/Omarchy verification is deferred by user instruction until after the full migration. State unverified items plainly in every slice doc and never present a partial migration as feature-complete.

@@ -36,10 +36,10 @@ The first task is the baseline inventory. Do not skip directly to app-shell impl
 | 1. Baseline inventory | Done (documentation only) | `docs/OMARCHY-BASELINE-INVENTORY.md` |
 | 2. Architecture decision | Done — **C++17 + Qt6 Widgets, Omarchy only** | `docs/OMARCHY-ARCHITECTURE-DECISION.md` |
 | 3. Core behavior | In progress — name ordering **and** non-name sort parity (Size/Date keys, name tie-break, classification) done; Type column, `SortOptions`, and grouping remain as documented gaps, blocked on Modules 5/6 | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
-| 4. Filesystem foundation | In progress — slices 1–3 done: Linux path semantics, entry metadata, enumeration with structured errors, safe file operations (copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment), inotify directory watching with coalesced batches and rescan recovery, and `/proc/self/mountinfo` + `statvfs` volume discovery. Shell wiring is the remaining slice; nothing is wired into the shell yet | `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md` |
+| 4. Filesystem foundation | Done (slices 1–4) — Linux path semantics, entry metadata, enumeration with structured errors, safe file operations (copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment), inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery, and `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` wired into `linux/src/main.cpp` replacing `QFileSystemModel` (udisks2 hotplug/mount/eject remain Module 6) | `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`, `docs/OMARCHY-FS-WIRING-SLICE.md` |
 | 5. Settings and persistence | Not started | — |
 | 6. Desktop integrations | Not started | — |
-| 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, `QFileSystemModel`-based; not yet on `src/fs/`) | `linux/README.md` |
+| 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, now backed by `src/fs/` + `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` inside a disposable `QTemporaryDir` sandbox) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
 Completed bounded slices and their verification/step-0 review records:
@@ -47,13 +47,15 @@ Completed bounded slices and their verification/step-0 review records:
 - **Module 4, slice 1 (Paths, metadata, enumeration):** `docs/OMARCHY-FS-FOUNDATION-SLICE.md`.
 - **Module 4, slice 2 (Safe file operations):** `docs/OMARCHY-FS-OPERATIONS-SLICE.md` (copy, move/rename with `RENAME_NOREPLACE` and `EXDEV` fallback, separate freedesktop Trash vs permanent delete, conflict policies, cancellation + partial-cleanup reporting, symlink-aware containment, plus Step 0 fix for `existsNoFollow` on broken symlinks).
 - **Module 4, slice 3 (Watching and mounts/volumes):** `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md` (inotify directory watching with net-effect coalescing, cookie-paired renames, `IN_Q_OVERFLOW`/`WatchInvalidated` → `rescanRequired`, clean teardown; `/proc/self/mountinfo` parsing + `DriveType`-mapped classification + explicit pseudo-filesystem filter + per-mount `statvfs` capacity).
+- **Module 4, slice 4 (Shell wiring):** `docs/OMARCHY-FS-WIRING-SLICE.md` (`FsEntryModel` + unmodified `NameOrderProxyModel` + live `DirectoryWatcher` delta/reconcile updates + read-only `Drives` sidebar + sandboxed `renameItem`/`trashItems` replacing `QFileSystemModel` in `linux/src/main.cpp`, plus Step 0 fixes for `QSocketNotifier` coalescing window, `maxEventsPerBatch` tail re-arming, same-window staging/chained/reborn rename coalescing, and `unescapeMountInfoField` octal/UTF-8 decoding).
 
-**Next bounded task: Module 4, slice 4 — wiring `files-fs-foundation` into the
-prototype shell** (`linux/src/main.cpp`): enumeration + `DirectoryWatcher`
-batches + `discoverMounts()` drives, replacing `QFileSystemModel`.
-Specification: `docs/OMARCHY-NEXT-AGENT-PROMPT.md`. Do not start Module 5, 6, or
-a presentation-parity slice inside that task; the parity gates still need the
-Windows reference capture that no sandbox has.
+**Next bounded task: Module 5, slice 1 — Settings & persistence inventory and
+schema contract** (`docs/OMARCHY-SETTINGS-INVENTORY.md`): catalog every setting
+key, type, default, per-folder layout preference, keybinding override, and file
+tag across `src/Files.App/Services/Settings/` + `Data/Contracts/`, classify
+Windows-only vs Linux-applicable settings, and specify the atomic storage and
+migration/backup design before implementing the C++ settings engine in Module 5
+slice 2. Specification: `docs/OMARCHY-NEXT-AGENT-PROMPT.md`.
 
 ## Remaining work (estimate)
 
@@ -63,13 +65,13 @@ a parity gate that needs a Windows capture no sandbox has. Counts are of
 **bounded slices**, sized like the ones completed so far (one layer or one
 screen/interaction area per slice, each with tests, a slice doc, and its own
 verification run). The reference is ~149k lines of C# and 138 XAML files; the
-prototype is ~6.3k lines of C++ src plus ~5.4k lines of tests, so the shape of
+prototype is ~7.4k lines of C++ src plus ~6.5k lines of tests, so the shape of
 the work ahead is much larger than the work done.
 
 | Module | Slices left (est.) | What is left | Notes |
 |---|---|---|---|
 | 3. Core behavior | 2–3 | Type column ordering; `SortOptions`/grouping toggles once settings exist; grouping helper (`GroupingHelper`) for the Group-by modes | Blocked on Modules 5/6 respectively, not on effort |
-| 4. Filesystem foundation | 1–2 | Wiring the layer into the shell (slice 4); udisks2-style hotplug triggers belong to Module 6 | Slices 1–3 are done and fixture-tested |
+| 4. Filesystem foundation | 0 | Complete (slices 1–4 done and wired into the prototype shell) | udisks2-style hotplug/mount/eject and background off-UI-thread enumeration belong to Modules 6/8 |
 | 5. Settings and persistence | 3–4 | Key inventory + types/defaults; storage format; atomic migration/backup of existing user data; export/import; folder overrides | Gates Type/SortOptions and most of Module 7 |
 | 6. Desktop integrations | 6–8 | Trash spec, MIME/open-with, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | Each service needs its own detect/fallback contract (§5 of the architecture doc) |
 | 7. Presentation modules | 12–18 | Shell chrome (toolbar, breadcrumbs, command palette), 4 layouts (Details/Grid/Cards/Column), dual-pane, sidebar sections, panes (info/preview/shelf), home widgets (5), 12 settings pages, 11 properties pages, 16 dialogs, 174 actions + keybindings, theming, localization (49 locales), accessibility | The largest module by far; every slice needs the Windows parity gate |
@@ -80,22 +82,22 @@ the work ahead is much larger than the work done.
 
 | | Slices |
 |---|---|
-| **Completed** | **7** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 3) |
-| **Remaining** | **~28–41** |
-| — engineering | ~18–26 |
+| **Completed** | **8** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4) |
+| **Remaining** | **~27–39** |
+| — engineering | ~17–24 |
 | — verification / hardening | ~10–15 |
-| **Total scope** | **~35–48** |
+| **Total scope** | **~35–47** |
 
-By module, the remaining slices are Module 3: 2–3, Module 4: 1–2, Module 5:
+By module, the remaining slices are Module 3: 2–3, Module 4: 0, Module 5:
 3–4, Module 6: 6–8, Module 7: 12–18, Module 8: 4–6.
 
-**Roughly 15–20% of the slice work is done, but only a small fraction of the
+**Roughly 17–23% of the slice work is done, but only a small fraction of the
 *line* work:** the reference is ~149k lines of C# and 138 XAML files, and the
-prototype is ~6.3k lines of C++ src plus ~5.4k lines of tests. The foundation
+prototype is ~7.4k lines of C++ src plus ~6.5k lines of tests. The foundation
 layers are the cheap, highly testable third of the migration; the presentation
-and integration modules (Modules 6–7, ~20–26 slices of the remainder) are the
+and integration modules (Modules 6–7, ~18–26 slices of the remainder) are the
 bulk of the effort and are the ones that cannot be *verified* in a sandbox. At
-the pace of the last three sessions (one slice each, including the review gate
+the pace of the last four sessions (one slice each, including the review gate
 and the environment rebuild) this is dozens of sessions, not a few. The
 presentation module alone is larger than everything completed so far combined.
 
@@ -111,10 +113,11 @@ absorbed into an unrelated module:
 
 - **Desktop/Wayland verification is deferred by user instruction** until after the
   full migration. Every UI claim is unverified until then; say so.
-- The prototype fixture is a disposable temporary directory. It cannot browse a real
-  filesystem. The filesystem foundation (Module 4, slices 1–3) is complete and
-  fixture-tested but **not wired into the shell**; slice 4 is the wiring. Until
-  then anything depending on real user files, real mounts, or Omarchy filesystems
+- The prototype fixture is a disposable temporary directory. It intentionally
+  cannot browse a real filesystem even though `src/fs/` is now wired into the
+  shell (`FsEntryModel` + `DirectoryWatcher` + read-only `discoverMounts()`).
+  Until sandbox limits are lifted in later modules and tested on Omarchy,
+  anything depending on real user files, real mounts, or Omarchy filesystems
   (btrfs/xfs birth time, `noexec`/`nosuid`, ACLs, FUSE, network paths) stays
   unverified.
 - Locale collation behavior on a real Omarchy install (ICU, glibc locales) is unmeasured.

@@ -267,33 +267,37 @@ MountError mountErrorFromErrno(int error)
 QString unescapeMountInfoField(const QString &field)
 {
     // mountinfo escapes space, tab, newline, and backslash as \040, \011,
-    // \012, \134. Every other octal sequence is decoded too (the kernel's
-    // show_mountinfo uses the same generic escaper for any of those four only,
-    // but being liberal here costs nothing and keeps a hand-written fixture
-    // honest). A backslash followed by something that is not three octal
-    // digits is kept literally, including a trailing lone backslash.
-    QString result;
-    result.reserve(field.size());
+    // \012, \134. Every other valid byte octal sequence (<= \377) is decoded as
+    // a raw byte before UTF-8 decoding so multi-byte sequences such as
+    // \303\244 ("ä") round-trip cleanly rather than splitting into two Latin-1
+    // codepoints. A backslash followed by something that is not three octal
+    // digits or a value above 255 (e.g. \777) is kept literally, including a
+    // trailing lone backslash.
+    const QByteArray utf8 = field.toUtf8();
+    QByteArray decoded;
+    decoded.reserve(utf8.size());
     int i = 0;
-    while (i < field.size()) {
-        const QChar ch = field.at(i);
-        // A sequence is exactly "\" + three octal digits. A shorter tail, a
-        // non-octal digit, or a value above 255 is kept literally.
-        if (ch == QLatin1Char('\\') && i + 3 < field.size()
-            && field.at(i + 1) >= QLatin1Char('0') && field.at(i + 1) <= QLatin1Char('7')
-            && field.at(i + 2) >= QLatin1Char('0') && field.at(i + 2) <= QLatin1Char('7')
-            && field.at(i + 3) >= QLatin1Char('0') && field.at(i + 3) <= QLatin1Char('7')) {
-            const int value = (field.at(i + 1).unicode() - '0') * 64
-                              + (field.at(i + 2).unicode() - '0') * 8
-                              + (field.at(i + 3).unicode() - '0');
-            result.append(QChar(static_cast<ushort>(value)));
-            i += 4;
-            continue;
+    while (i < utf8.size()) {
+        const char ch = utf8.at(i);
+        // A sequence is exactly "\" + three octal digits whose value <= 255.
+        // A shorter tail, a non-octal digit, or a value above 255 is kept literally.
+        if (ch == '\\' && i + 3 < utf8.size()
+            && utf8.at(i + 1) >= '0' && utf8.at(i + 1) <= '7'
+            && utf8.at(i + 2) >= '0' && utf8.at(i + 2) <= '7'
+            && utf8.at(i + 3) >= '0' && utf8.at(i + 3) <= '7') {
+            const int value = (utf8.at(i + 1) - '0') * 64
+                              + (utf8.at(i + 2) - '0') * 8
+                              + (utf8.at(i + 3) - '0');
+            if (value <= 255) {
+                decoded.append(static_cast<char>(static_cast<unsigned char>(value)));
+                i += 4;
+                continue;
+            }
         }
-        result.append(ch);
+        decoded.append(ch);
         ++i;
     }
-    return result;
+    return QString::fromUtf8(decoded);
 }
 
 // ---------------------------------------------------------------------------

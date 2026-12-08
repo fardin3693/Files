@@ -813,6 +813,96 @@ void testInjectedRawEventsDeterministic()
     checkEqual(fixture.collector.allEvents().size(), 0,
                "B2 an event for an unknown descriptor is ignored");
 
+    // Step-0 regression: create-then-rename inside one window (staging temp ->
+    // final name) nets to Created(final), never Renamed(missing-temp -> final).
+    fixture.collector.clear();
+    fixture.watcher.injectRawEvent(wd, IN_CREATE, 0, QByteArrayLiteral(".staged"));
+    fixture.watcher.injectRawEvent(wd, IN_MODIFY, 0, QByteArrayLiteral(".staged"));
+    fixture.watcher.injectRawEvent(wd, IN_MOVED_FROM, 42, QByteArrayLiteral(".staged"));
+    fixture.watcher.injectRawEvent(wd, IN_MOVED_TO, 42, QByteArrayLiteral("final.txt"));
+    fixture.flush();
+    checkEqual(fixture.collector.countNamed(files::fs::WatchEventKind::Created,
+                                            QStringLiteral("final.txt")),
+               1, "B2 create-then-rename in one window nets to Created(final.txt)");
+    checkEqual(fixture.collector.count(files::fs::WatchEventKind::Renamed), 0,
+               "B2 create-then-rename in one window does not emit Renamed for unseen temp");
+    checkEqual(fixture.collector.countNamed(files::fs::WatchEventKind::Created,
+                                            QStringLiteral(".staged")),
+               0, "B2 create-then-rename leaves no ghost .staged creation");
+
+    // Step-0 regression: delete-then-create (or atomic temp-staging overwrite:
+    // IN_CREATE .tmp -> IN_MODIFY .tmp -> IN_MOVED_FROM .tmp -> IN_MOVED_TO existing)
+    // inside one window must NOT net to Deleted!
+    fixture.collector.clear();
+    fixture.watcher.injectRawEvent(wd, IN_DELETE, 0, QByteArrayLiteral("reborn.txt"));
+    fixture.watcher.injectRawEvent(wd, IN_CREATE, 0, QByteArrayLiteral("reborn.txt"));
+    fixture.flush();
+    checkEqual(fixture.collector.countNamed(files::fs::WatchEventKind::Deleted,
+                                            QStringLiteral("reborn.txt")),
+               0, "B2 delete-then-create in one window does not net to Deleted");
+    checkEqual(fixture.collector.countNamed(files::fs::WatchEventKind::Modified,
+                                            QStringLiteral("reborn.txt")),
+               1, "B2 delete-then-create in one window nets to Modified");
+
+    // Step-0 regression: chained rename A -> B -> C inside one window chains
+    // into a single Renamed(A -> C).
+    fixture.collector.clear();
+    fixture.watcher.injectRawEvent(wd, IN_MOVED_FROM, 51, QByteArrayLiteral("a.txt"));
+    fixture.watcher.injectRawEvent(wd, IN_MOVED_TO, 51, QByteArrayLiteral("b.txt"));
+    fixture.watcher.injectRawEvent(wd, IN_MOVED_FROM, 52, QByteArrayLiteral("b.txt"));
+    fixture.watcher.injectRawEvent(wd, IN_MOVED_TO, 52, QByteArrayLiteral("c.txt"));
+    fixture.flush();
+    checkEqual(fixture.collector.count(files::fs::WatchEventKind::Renamed), 1,
+               "B2 chained A -> B -> C in one window emits exactly one Renamed");
+    bool chainedOk = false;
+    for (const files::fs::WatchEvent &event : fixture.collector.allEvents()) {
+        if (event.kind == files::fs::WatchEventKind::Renamed)
+            chainedOk = event.oldName == QStringLiteral("a.txt")
+                        && event.name == QStringLiteral("c.txt");
+    }
+    check(chainedOk, "B2 chained rename carries a.txt -> c.txt");
+
+    // Step-0 regression: event-loop coalescing window (no manual flush()) holds
+    // events across multiple syscalls inside coalesceWindowMs and drains a
+    // maxEventsPerBatch tail automatically on subsequent timer ticks.
+    {
+        files::fs::DirectoryWatcher timed;
+        files::fs::DirectoryWatcher::Options timedOpts;
+        timedOpts.coalesceWindowMs = 60;
+        timedOpts.maxEventsPerBatch = 3;
+        timed.setOptions(timedOpts);
+        Collector timedCollector;
+        timedCollector.attach(timed);
+        if (timed.start() && timed.addWatch(fixture.dir.path()) >= 0) {
+            for (int i = 0; i < 7; ++i)
+                writeFile(fixture.path(QStringLiteral("auto-%1.txt").arg(i)));
+            // Pump immediately for 15 ms (< 60 ms window): QSocketNotifier
+            // drains the kernel fd, but the coalescing window must NOT emit yet!
+            QElapsedTimer immediate;
+            immediate.start();
+            while (immediate.elapsed() < 15)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+            checkEqual(timedCollector.batches.size(), 0,
+                       "B2 QSocketNotifier drains without emitting before coalesceWindowMs");
+
+            // Now let the event loop run without calling timed.flush(): both
+            // the first batch and the deferred maxEventsPerBatch tail must
+            // arrive via QTimer alone.
+            QElapsedTimer drainWait;
+            drainWait.start();
+            while (timedCollector.count(files::fs::WatchEventKind::Created) < 7
+                   && drainWait.elapsed() < 2000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+                QThread::msleep(5);
+            }
+            check(timedCollector.batches.size() >= 3,
+                  "B2 maxEventsPerBatch=3 delivers 7 creations across >=3 timer-driven batches");
+            checkEqual(timedCollector.count(files::fs::WatchEventKind::Created), 7,
+                       "B2 all 7 deferred events arrive via QTimer without manual flush()");
+            timed.stop();
+        }
+    }
+
     fixture.watcher.stop();
 }
 

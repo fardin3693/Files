@@ -1,9 +1,8 @@
 # Handoff prompt — next migration agent
 
-> Purpose: self-contained opening prompt for the next AI agent session
-> continuing the Omarchy Linux migration. Pass the text below the horizontal
-> rule to the next agent together with whatever branch note the session
-> supplies. Keep this file updated at the end of every slice.
+> Purpose: direct, self-contained execution instructions for the next AI agent
+> session continuing the Omarchy Linux migration (the user will simply point the
+> agent at this file). Keep this file updated at the end of every slice.
 >
 > Last updated: 2026-12-08, after Module 4 slice 4 (wiring `files-fs-foundation`
 > into the prototype shell), PR #11. **8 bounded slices done, roughly 27–39
@@ -17,6 +16,11 @@ in `src/`) to **Omarchy Linux** using **C++17 + Qt6 Widgets** (decided in
 Module 2; do not re-open that decision). Work one bounded slice at a time. Keep
 `linux/` runnable and warning-free (`-Wall -Wextra -Wpedantic`) after every
 change, and keep `src/` completely untouched.
+
+Execute the task in this document end-to-end autonomously for the best result:
+do not ask clarifying questions unless a genuine user-visible product compromise
+requires explicit approval, do not skip the Step 0 review gate, and finish by
+committing, pushing your active branch, and opening/updating the PR.
 
 ## Read first (in this order)
 

@@ -25,3 +25,17 @@ endif()
 
 # Leave QT_QPA_PLATFORM unset by default so Qt selects the active session.
 # The README's test command explicitly selects Wayland to verify native use.
+
+# Name sorting core and focused tests are independent of the prototype UI.
+add_library(files-name-sort-core src/core/name_comparison.cpp)
+target_link_libraries(files-name-sort-core PUBLIC Qt6::Core)
+target_include_directories(files-name-sort-core PUBLIC src/core)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(deterministic-order-test tests/deterministic_order_test.cpp)
+    add_test(NAME deterministic-order COMMAND deterministic-order-test)
+    add_executable(name-comparison-test tests/name_comparison_test.cpp)
+    target_link_libraries(name-comparison-test PRIVATE files-name-sort-core)
+    add_test(NAME name-comparison COMMAND name-comparison-test)
+endif()

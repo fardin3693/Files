@@ -4,9 +4,9 @@
 > session continuing the Omarchy Linux migration (the user will simply point the
 > agent at this file). Keep this file updated at the end of every slice.
 >
-> Last updated: 2026-12-08, after Module 4 slice 4 (wiring `files-fs-foundation`
-> into the prototype shell), PR #11. **8 bounded slices done, roughly 27–39
-> remaining** (table: `docs/OMARCHY-MIGRATION.md` §"Remaining work").
+> Last updated: 2026-12-08, after Module 5 slice 1 (settings inventory/schema
+> contract). **9 bounded slices done, roughly 26–38 remaining** (table:
+> `docs/OMARCHY-MIGRATION.md` §"Remaining work").
 
 ---
 
@@ -28,24 +28,27 @@ committing, pushing your active branch, and opening/updating the PR.
    and the only place that carries the current verification baselines.
 2. `docs/OMARCHY-MIGRATION.md` — 8-module plan, parity gate, current stage, and
    the remaining-work table (the authoritative slice count).
-3. `docs/OMARCHY-FS-WIRING-SLICE.md` — most recent slice (Module 4 slice 4:
-   `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` wired into
+3. `docs/OMARCHY-FS-WIRING-SLICE.md` — Module 4 slice 4 implementation
+   (`FsEntryModel` + `DirectoryWatcher` + read-only `Drives` wired into
    `linux/src/main.cpp`), including §0's Step 0 review of slice 3 and §6's
    unverified list.
 4. `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`,
    `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, and
    `docs/OMARCHY-FS-FOUNDATION-SLICE.md` — Module 4 slices 1–3 contracts and
    decisions.
-5. `docs/OMARCHY-ARCHITECTURE-DECISION.md` — stack decision, layering (§4),
+5. `docs/OMARCHY-SETTINGS-INVENTORY.md` — completed Module 5 slice 1 catalog,
+   Step 0 slice-4 audit, Linux settings contract, XDG roots, schema, atomic
+   writes, recovery, and next-slice scope.
+6. `docs/OMARCHY-ARCHITECTURE-DECISION.md` — stack decision, layering (§4),
    desktop-integration fallbacks (§5), and persistence expectations.
-6. `docs/OMARCHY-BASELINE-INVENTORY.md` — Module 1 inventory: screens, 174
+7. `docs/OMARCHY-BASELINE-INVENTORY.md` — Module 1 inventory: screens, 174
    actions, 12 settings pages, 16 dialogs, Windows-only surface (§8), Windows
    assumptions that must not carry over (§9).
-7. `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment"
+8. `docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment"
    — the exact `/tmp` Qt 6.5.3 recipe. Also read
    `docs/OMARCHY-SORT-PARITY-SLICE.md` for the non-name ordering and blocked
    `SortOptions` hooks.
-8. `linux/README.md` — prototype scope, sandbox safety boundary, verification
+9. `linux/README.md` — prototype scope, sandbox safety boundary, verification
    status.
 
 Trust the branch note in your session message for the active branch name and
@@ -53,9 +56,10 @@ status; do all git work on that branch only (commit to it, push only it).
 
 ## Current status
 
-- **Done (8 bounded slices):** Module 1 (baseline inventory), Module 2
+- **Done (9 bounded slices):** Module 1 (baseline inventory), Module 2
   (architecture decision), Module 3 (name sort; sort parity), Module 4 slices
-  1–4 (filesystem foundation + shell wiring).
+  1–4 (filesystem foundation + shell wiring), and Module 5 slice 1 (settings
+  inventory/schema contract only).
 - **Module 3 is intentionally incomplete** (blocked on Modules 5/6): Type column
   ordering is blocked on archives/MIME classification (Module 6) and
   `SortOptions`/grouping toggles (`prioritizeFilesOrFolders`, `ShowDotFiles`)
@@ -81,7 +85,9 @@ status; do all git work on that branch only (commit to it, push only it).
 - **Module 7 has a prototype shell:** `linux/src/main.cpp`, backed by
   `FsEntryModel` + `NameOrderProxyModel` + `DirectoryWatcher` + read-only
   `discoverMounts()` inside a disposable `QTemporaryDir` sandbox.
-- **Not started:** Modules 5, 6, 8.
+- **Module 5 is in progress:** slice 1 inventory/schema contract is complete;
+  the Qt Core settings-store implementation is next. **Not started:** Modules 6
+  and 8.
 - **Deferred by user instruction:** all desktop/Hyprland/Wayland/Omarchy
   execution until after the full migration. State unverified items plainly in
   every slice doc; never present a partial migration as feature-complete.
@@ -146,105 +152,97 @@ environment":
    Expected baseline: **10/10 green**. New CTest targets in
    `linux/CMakeLists.txt` are picked up automatically — do not edit the script.
 
-## Step 0 — review gate (before starting Module 5)
+## Step 0 — review gate (before starting Module 5, slice 2)
 
-1. Rebuild the `/tmp` toolchain; confirm **0 warnings**, **9/10 CTest**, and
-   **10/10 `icu-recheck.py`** on the unmodified tree.
-2. Audit Module 4 slice 4 against `docs/OMARCHY-FS-WIRING-SLICE.md`:
-   `src/` untouched, `QFileSystemModel` completely gone from `linux/src/main.cpp`,
-   `fs-wiring` headless/offscreen and CTest-registered, Module 3 tests untouched,
-   and §6's unverified list still accurate.
-3. Fix any real defect found in a prior slice **first**, with a regression test,
-   and record the audit plus any fixes in §0 of
-   `docs/OMARCHY-SETTINGS-INVENTORY.md`.
+1. Rebuild the prescribed `/tmp` Qt 6.5.3 toolchain in this session. Confirm the
+   unchanged Linux-code baseline: Release build has **0 compiler warnings**,
+   current static `-no-icu` tests are **9/10**, and current ICU re-check is
+   **10/10**. The expected POSIX `name-comparison` failure and sandbox
+   `chown` skip are documented above; do not mask other failures.
+2. Review `docs/OMARCHY-SETTINGS-INVENTORY.md` end-to-end against its named C#
+   sources before implementing: all 180 typed properties, interfaces, numeric
+   enum domains, defaults, consumers, `LayoutPreferencesItem`, file-tag and
+   Registry/ADS behavior, ZIP boundaries, `WindowEx` auxiliary state, and the
+   proposed XDG/schema/recovery contract. Recheck its §0 Module 4 slice 4 audit
+   and confirm no `src/` or Linux implementation changes were introduced by
+   slice 1.
+3. Fix any real defect found in a prior slice **first**, with a fixture-only
+   regression test. Record the review and any fix in the new slice document;
+   do not silently broaden the task.
 
-## Your bounded task — Module 5, slice 1: Settings & persistence inventory and schema contract
+## Your bounded task — Module 5, slice 2: Qt Core settings store
 
-Before writing any C++ settings persistence engine or UI, produce the complete,
-source-verified **Module 5 settings inventory and Linux storage/migration
-specification** (`docs/OMARCHY-SETTINGS-INVENTORY.md`), plus any Step 0 fix
-uncovered in slice 4.
-
-Inspect these Windows reference files thoroughly:
-- `src/Files.App/Services/Settings/*.cs` (all 11 services:
-  `UserSettingsService`, `GeneralSettingsService`, `FoldersSettingsService`,
-  `AppearanceSettingsService`, `InfoPaneSettingsService`, `LayoutSettingsService`,
-  `AppSettingsService`, `ActionsSettingsService`, `FileTagsSettingsService`,
-  `ApplicationSettingsService`, `DevToolsSettingsService`) and their interfaces
-  in `src/Files.App/Data/Contracts/I*SettingsService.cs`.
-- `src/Files.App/Utils/Serialization/` (`BaseJsonSettings.cs`,
-  `BaseObservableJsonSettings.cs`, `DefaultJsonSettingsSerializer.cs`,
-  `Implementation/*`) — how JSON files are named, serialized, flushed,
-  shared across sub-services (`ISettingsSharingContext`), and exported/imported.
-- `src/Files.App/Helpers/Layout/LayoutPreferences*.cs` — per-folder layout,
-  sort, group, column-visibility, and view-size overrides (`LayoutPreferencesItem`,
-  database keys, inheritance/fallback rules, FRN vs path identity).
-- Other persisted user state in `src/Files.App/`: pinned sidebar favorites,
-  file tags database, recent items / jump-list / session tab persistence, custom
-  themes/backgrounds.
+Implement the reusable, headless C++ settings/persistence core specified in
+`docs/OMARCHY-SETTINGS-INVENTORY.md` §§5–6. Do **not** implement settings pages,
+wire user-facing controls, or start Module 6 integrations in this slice. Keep
+`src/` completely untouched.
 
 ### In scope
 
-1. **Complete key-by-key catalog** across every settings service and persisted
-   database: exact JSON key name, C# property/interface, value type/enum values,
-   exact default value, and which UI/module consumes it (explicitly flagging the
-   keys that unblock Module 3 `SortOptions`, `FoldersSettingsService.ShowDotFiles`
-   / `ShowHiddenItems`, and `LayoutPreferencesItem`).
-2. **Linux applicability & mapping classification** for every key:
-   - *Preserve as-is* (pure app behavior/layout/appearance/shortcut).
-   - *Linux-adapted* (document exact Linux meaning — e.g. `ShowHiddenItems` +
-     `ShowDotFiles` vs Windows `System`/`Hidden` bits; FRN-keyed folder
-     preferences vs Linux `(st_dev, st_ino)` / canonical path; startup/default
-     file manager registration).
-   - *Windows-only / N/A on Omarchy* (e.g. Win32 context-menu shell extensions,
-     WSL distro list, Windows Registry / Explorer default-file-manager toggle,
-     Store updates, `.lnk` specifics) — document why and ensure imported/unknown
-     JSON keys are preserved or safely ignored without data loss.
-3. **Storage layout, atomic write, schema versioning, and backup/recovery
-   contract** for Omarchy Linux:
-   - Exact directory layout under `XDG_CONFIG_HOME/files` and
-     `XDG_DATA_HOME/files` (with mandatory injectable root override so tests and
-     the sandboxed prototype never touch real user config directories).
-   - Atomic write protocol (temp file in same directory + `fsync` + `rename(2)`),
-     corrupt-JSON recovery (preserve corrupt file as timestamped `.bak`, surface
-     structured diagnostic, fall back to defaults without silently overwriting
-     user data), schema version stamping, and settings export/import archive
-     boundaries.
-4. **Slice plan for the rest of Module 5** (e.g. Slice 2: Qt Core JSON settings
-   store + schema defaults + atomic persistence + corrupt-file backup + unit
-   tests; Slice 3: per-folder `LayoutPreferences` store + keybinding/tags stores
-   + wiring `ShowDotFiles`/`SortOptions` into `FsEntryModel`/`NameOrderProxyModel`).
+1. Add an injected `SettingsRoots` (or equivalent) carrying config/data/cache
+   roots. Production XDG resolution must reject set-but-relative XDG paths and
+   fail closed on unusable paths. Tests and any prototype caller must inject
+   disposable roots explicitly; never let tests fall through to a real `$HOME`,
+   `~/.config`, `~/.local/share`, XDG directory, or Trash.
+2. Add a typed flat-JSON store for the shared settings object. It must read
+   existing schema-v0 flat JSON, write schema-v1 with reserved
+   `"$schemaVersion": 1`, provide caller defaults without eagerly writing all
+   defaults, support bool/signed and unsigned integer/double/string/null/array/
+   object JSON values, and preserve all unknown keys and raw values on updates.
+   Unknown enum integers are opaque values; never coerce them to zero. A
+   type-mismatched read returns its supplied default and diagnostic while
+   preserving the original raw token until that key is explicitly changed.
+3. Implement bounded per-store process locking, merge-under-lock read/modify/
+   write, unique sibling temporary files, exclusive/no-follow creation, full
+   writes, file `fsync`, atomic `rename(2)`, containing-directory `fsync`, and
+   structured failures that retain pending updates. A failed operation must
+   not be reported as success or damage the last good file.
+4. On malformed JSON, preserve exact corrupt bytes as a timestamped `.bak`
+   under the injected config root, report a structured diagnostic, and allow
+   in-memory defaults without silently replacing the bad file. If backup
+   creation fails, keep the store read-only. Include schema-v0 to v1 migration
+   and unknown-member preservation.
+5. Add a headless CTest target using only `QTemporaryDir`/in-memory fixtures:
+   defaults and missing files, common JSON types and null, unknown-key round
+   trip, raw mismatch preservation, v0 migration/idempotence, concurrent
+   updates/locking, durable replace behavior, backup/recovery, and deterministic
+   injected write/backup failures. No test may read or write real user/system
+   paths. Keep the target structure compatible with `linux/tools/icu-recheck.py`
+   without editing that script.
 
-### Out of scope (do not start in Slice 1)
+### Out of scope
 
-- Writing Settings UI pages (Module 7) or Module 6 desktop services.
-- Modifying `src/`.
-- Touching any real user `~/.config` or `~/.local/share` directory.
-- Omarchy/Hyprland/Wayland execution (deferred by user instruction).
+- Settings UI or user-facing preference wiring.
+- Per-folder `layout_preferences.json`, tags/xattrs, favorites, keybindings,
+  archive migration/import UI, and desktop services; those are later Module 5/6
+  slices described in the inventory.
+- Modifying `src/`, or running on Omarchy/Hyprland/Wayland.
 
 ### Deliverables
 
-- `docs/OMARCHY-SETTINGS-INVENTORY.md` (§0 Step 0 review of Module 4 slice 4,
-  complete service-by-service key/type/default tables, per-folder layout
-  preferences & auxiliary stores, Windows-to-Linux mapping & N/A ledger, atomic
-  storage/backup/versioning specification, verification results, and Module 5
-  slice 2 handoff).
-- Update `docs/OMARCHY-MIGRATION.md` (Module 5 stage + slice count),
-  `AGENTS.md` (if any new standing rule or baseline changed), `linux/README.md`
-  (if any `linux/` code changed during Step 0), and this file (pointing to
-  Module 5 slice 2).
-- Commit on your active branch, push only that branch, open/update the PR.
+- Core store, root injection, CMake/CTest registration, and fixture-only tests.
+- `docs/OMARCHY-SETTINGS-STORE-SLICE.md` with Step 0 results, contract-to-code
+  mapping, tests/build/sanitizer evidence, failure behavior, and an honest
+  unverified list.
+- Update `docs/OMARCHY-MIGRATION.md` stage and Module 5 slice count; update
+  `AGENTS.md` if a standing invariant or verification baseline changes;
+  update `linux/README.md` if Linux code/scope changes; update this prompt to
+  point to Module 5, slice 3. Preserve all work on the active branch, then
+  commit, push only that branch, and open/update its PR.
 
 ## Definition of done for any slice
 
 1. Code compiles with **zero** warnings under `-Wall -Wextra -Wpedantic`.
 2. New behaviour (or any Step 0 fix) is covered by a CTest target that is
    headless and fixture-only; existing targets stay green.
-3. `ctest` is 9/10 with only the documented `-no-icu` abort; `icu-recheck.py` is
-   10/10 green.
+3. All pre-existing targets retain the documented baseline (9/10 on static
+   `-no-icu`, 10/10 under ICU); every new target passes. With the one new
+   `settings-store` target in slice 2, expect **10/11** static and **11/11** ICU.
 4. Any new/changed C++ code is ASan+UBSan+leak clean.
 5. `git diff <base> -- src/` is empty.
-6. The slice doc records the Step 0 audit, complete evidence-backed tables/specs,
-   verification matrix, and an honest "not verified" list.
+6. The slice doc records the Step 0 audit, contract-to-code mapping, test and
+   verification matrix, failure behavior, and an honest "not verified" list;
+   the source-complete key catalog and Linux contract remain in
+   `docs/OMARCHY-SETTINGS-INVENTORY.md`.
 7. `docs/OMARCHY-MIGRATION.md`, `AGENTS.md`, `linux/README.md` (when applicable),
    and this file are updated; the branch is pushed and the PR is open.

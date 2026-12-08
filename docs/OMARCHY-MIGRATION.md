@@ -1,0 +1,51 @@
+# Omarchy Linux migration plan
+
+## Goal and guardrails
+
+Bring Files to Omarchy Linux in small, testable modules. The current application in `src/` is the behavioral and visual reference. The implementation language and GUI/runtime are intentionally undecided; select them only after documenting the existing UI and evaluating viable options.
+
+**Preserve the existing UI/UX and feature set.** Keep the same screens, hierarchy, layout, controls, visual style, navigation, keyboard behavior, settings, localization, and interaction states. The inner core and platform layers may change. Do not redesign, simplify, remove, or silently alter features. Where Linux requires a user-visible difference, document the reason and impact, seek approval for meaningful compromises, and implement the closest equivalent experience.
+
+Do not remove or disconnect the current C# reference during the migration. No module is done merely because it builds.
+
+## Target environment
+
+Primary target: Omarchy Linux, including its Arch Linux base and Hyprland/Wayland desktop. Verify desktop-dependent behavior on Omarchy or document the exact substitute and its limitations. Do not assume all installations have the same optional packages or services. Detect portals, MIME handlers, thumbnailers, archive backends, and other integrations; define safe fallback/error behavior.
+
+Support for other distributions, desktop environments, X11, or architectures is not implied. Confirm scope before promising it. Record distro/version, architecture, session, service versions, test commands, and results for environment-sensitive work.
+
+## Modular sequence
+
+Work one bounded module at a time. Dependencies and acceptance criteria must be explicit; modules can run in parallel only when their boundaries and ownership do not overlap.
+
+1. **Baseline inventory — first task.** Catalog screens, controls, features, user workflows, shortcuts, settings and defaults, themes, localization, data formats, and Windows-specific dependencies. Capture reproducible reference screenshots and interaction states at known window size, scale, theme, and locale. Create a parity/acceptance checklist. This is documentation and inspection only; do not change app UI or behavior.
+2. **Architecture decision.** Compare implementation language, GUI/runtime, and layering using the inventory. Evaluate fidelity, text shaping, accessibility, keyboard/focus behavior, responsiveness, theming, localization, Wayland/Hyprland integration, maintainability, packaging, and testability. Prototype narrowly. Record tradeoffs and ask the user when the choice materially affects scope or experience. Do not begin a broad UI rewrite first.
+3. **Core behavior.** Port or replace pure rules with tests against reference behavior. Revisit Windows assumptions such as path casing, drive roots, separators, sorting, and culture; do not carry them into Linux without evidence.
+4. **Filesystem foundation.** Define Linux path/metadata/permission behavior, symlinks, hidden files, mounts, enumeration, watching, and safe file operations. Test with temporary fixtures, including errors and recovery. Account for Linux filename and case-sensitivity semantics.
+5. **Settings and persistence.** Inventory current keys, types, defaults, and existing user data. Choose compatible storage and a safe migration strategy. Migrations must be tested, atomic where possible, and must not overwrite user data without protection.
+6. **Desktop integrations and feature services.** Migrate MIME/open-with, trash, portals, thumbnails, previews, archives, cloud/provider features, and other services as separate modules. Record optional dependencies, failure behavior, permissions, and parity status for each.
+7. **Presentation modules.** Recreate the current shell and views using the selected architecture. Work screen/control/interaction slice by slice. Compare the Linux implementation with the reference after each slice; preserve all features, states, and access paths.
+8. **Hardening and release.** Validate keyboard and accessibility behavior, localization, resizing/scaling, performance, data safety, packaging, clean installation, launch/update/uninstall behavior, and required permissions on Omarchy.
+
+The first task is the baseline inventory. Do not skip directly to app-shell implementation.
+
+## UI/UX parity gate
+
+Before changing a user-facing module, capture:
+
+- the relevant C# views, controls, resources, and feature flows;
+- reference screenshots for relevant states and display settings;
+- layout/hierarchy, focus order, accessibility labels, keyboard shortcuts, and expected interaction results;
+- empty, loading, error, permission, and other important states.
+
+After implementation, repeat the same scenarios and compare visuals and behavior. Check mouse and keyboard paths, focus, resizing, theme, localization, high-DPI scaling, settings, and error states as applicable. A screenshot alone is insufficient. Report every difference; do not hand-wave drift as “native look and feel.”
+
+## Verification and module completion
+
+- Core behavior: unit tests for normal, boundary, invalid, and legacy-reference cases.
+- Filesystem: temporary fixture trees for names, permissions, symlinks, hidden files, mounts, safe operations, and failures. Never test destructive actions on personal files.
+- Desktop integration: tests for missing services and failures plus a real Omarchy/Wayland run.
+- UI: scripted workflows where practical plus the parity gate above.
+- Persistence: test preservation and migration of representative existing settings/data.
+
+A module is complete only when its acceptance criteria pass, relevant tests are recorded, Linux behavior has been verified at the right level, dependencies and deviations are documented, and UI parity evidence exists for user-facing work. Keep changes small and leave a precise next task when stopping.

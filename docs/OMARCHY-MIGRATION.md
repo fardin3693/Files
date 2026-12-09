@@ -27,12 +27,12 @@ Work one bounded slice at a time within the modules below. Dependencies and acce
 7. **Presentation modules.** Recreate the current shell and views using the selected architecture. Work screen/control/interaction slice by slice. Compare the Linux implementation with the reference after each slice; preserve all features, states, and access paths.
 8. **Hardening and release.** Validate keyboard and accessibility behavior, localization, resizing/scaling, performance, data safety, packaging, clean installation, launch/update/uninstall behavior, and required permissions on Omarchy.
 
-**Current continuation point (2026-12-09):** Module 6 slices 1–2 provide
-headless MIME/open-with and Trash capability boundaries. The Trash detector
-is advisory and unwired; see `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`. Slice 2
-is implemented on the current branch in open PR #18, not yet merged as of this
-snapshot. Archive recovery remains unwired; theme-asset installation is not
-implemented. Slice 2 added no Module 7 UI work; the shell remains a prototype.
+**Current continuation point (2026-12-09):** Module 6 slices 1–3 provide
+headless MIME/open-with, Trash and thumbnail capability boundaries. PR #18 is
+merged; slice 3 is advisory and unwired. A confirmed intermediate-symlink
+escape in MIME desktop-entry lookup blocks future security-sensitive consumers;
+see `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md`. Archive recovery remains
+unwired and theme-asset installation is not implemented. No Module 7 UI was added.
 
 ## Current stage
 
@@ -43,7 +43,7 @@ implemented. Slice 2 added no Module 7 UI work; the shell remains a prototype.
 | 3. Core behavior | In progress — name/Size/Date ordering and classification are done; Module 5 slice 3 now supplies the typed `SortOptions` snapshot, proxy inputs for sort direction and folder/file priority, and hidden-item filtering. Group-by rendering and Type-column parity remain (Type depends on Module 6 MIME/archive classification) | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` |
 | 4. Filesystem foundation | Done (slices 1–4) — Linux path semantics, entry metadata, enumeration with structured errors, safe file operations (copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment), inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery, and `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` wired into `linux/src/main.cpp` replacing `QFileSystemModel` (udisks2 hotplug/mount/eject remain Module 6) | `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`, `docs/OMARCHY-FS-WIRING-SLICE.md` |
 | 5. Settings and persistence | Persistence slices 1–4 implemented: source-verified inventory/schema; `SettingsStore`; typed adapters; bounded ZIP import/export, legacy mappings, and durable multi-file roll-forward/recovery. Recovery is not called by the prototype shell; selected theme-asset installation remains open. No Settings UI or shell preference wiring has been added. | `docs/OMARCHY-SETTINGS-INVENTORY.md`, `docs/OMARCHY-SETTINGS-STORE-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`, `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` |
-| 6. Desktop integrations | In progress — slices 1–2 implemented (slice 2 in open PR #18 at this snapshot): Trash capability inspection (read-only, injected roots and storage facts) and headless MIME/open-with capability detection (`xdg-mime`/`gio` probing against injected search paths; default-handler resolution from synthetic `mimeapps.list` and desktop-entry roots; structured results, no handler launching, no shell wiring) | `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`, `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` |
+| 6. Desktop integrations | In progress — headless MIME/open-with, Trash and thumbnail detection (slices 1–3); no shell wiring or thumbnail generation; MIME intermediate-symlink containment needs remediation before a consumer | `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`, `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`, `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` |
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, now backed by `src/fs/` + `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` inside a disposable `QTemporaryDir` sandbox) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
@@ -61,16 +61,17 @@ Completed bounded slices and their verification/step-0 review records:
 
 - **Module 6, slice 2 (Trash capability detection):** `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` (injected roots and storage facts, read-only layout and `.trashinfo` inspection; no moves, UI, or shell integration).
 
-**Next bounded task:** Module 6 slice 3, read-only thumbnail capability
-inspection using synthetic roots and service facts, with no UI or launcher
-behavior. Do not wire archive recovery or implement theme-asset installation in
-this slice. The copy-ready task and safety gate are in
-`docs/OMARCHY-NEXT-AGENT-PROMPT.md`.
+- **Module 6, slice 3 (thumbnail capability detection):** `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` (injected cache layout and service observations, no image validation or service access; Step 0 found a pre-existing MIME containment blocker).
+
+**Next bounded task:** remediate and test the MIME intermediate-component
+symlink containment blocker without adding launcher/UI behavior. Preserve
+fixture-only and no-ambient-state constraints. Do not wire archive recovery or
+install theme assets in this slice.
 
 ## Remaining work (estimate)
 
-**Snapshot: 2026-12-09, after Module 6 slice 2.** Fourteen bounded slices are
-implemented (slice 2 is in an open PR) and approximately **21–32 remain**
+**Snapshot: 2026-12-09, after Module 6 slice 3.** Fifteen bounded slices are
+implemented and approximately **21–32 remain**
 (about **60–70%** of the estimated slice count). This is a low-confidence
 planning range, not an estimate of elapsed time or engineering hours.
 
@@ -88,7 +89,7 @@ feature parity or predict the effort remaining.
 | 3. Core behavior | 1–2 | Group-by presentation/helper and Type-column ordering | The basic `SortOptions` snapshot, sort-key selection, folder/file priority flags, and hidden-item filter boundary are in slice 3; Type ordering still depends on Module 6 |
 | 4. Filesystem foundation | 0 | Complete (slices 1–4 done and wired into the prototype shell) | udisks2-style hotplug/mount/eject and background off-UI-thread enumeration belong to Modules 6/8 |
 | 5. Settings and persistence | 0 for the persistence milestone; integration not itemized | Persistence slices 1–4 are implemented; shell startup recovery and theme-asset installation remain open | Plan these in future consumer slices; they may increase the total estimate. See the slice-4 verification record for test limitations |
-| 6. Desktop integrations | 4–6 | Trash operations/restore, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | MIME/open-with and Trash capability detection done in slices 1–2; each remaining service needs its own detect/fallback contract (§5 of the architecture doc) |
+| 6. Desktop integrations | 4–6 | Trash operations/restore, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | MIME/open-with, Trash and thumbnail detection done in slices 1–3; estimate includes MIME containment remediation; each remaining service needs its own detect/fallback contract (§5 of the architecture doc) |
 | 7. Presentation modules | 12–18 | Shell chrome (toolbar, breadcrumbs, command palette), 4 layouts (Details/Grid/Cards/Column), dual-pane, sidebar sections, panes (info/preview/shelf), home widgets (5), 12 settings pages, 11 properties pages, 16 dialogs, 174 actions + keybindings, theming, localization (49 locales), accessibility | The largest module by far; every slice needs the Windows parity gate |
 | 8. Hardening and release | 4–6 | Keyboard/AT-SPI audit, scaling/localization pass, performance at 10k+ items, packaging, install/update/uninstall, clean-room Omarchy test | Cannot start meaningfully before 5–7 |
 | Cross-cutting | ongoing | ICU/locale verification, non-UTF-8 names, Wayland/Omarchy execution of every deferred check | User-deferred until after the migration |
@@ -97,15 +98,15 @@ feature parity or predict the effort remaining.
 
 | | Slices |
 |---|---|
-| **Implemented** | **14** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 4, Module 6: 2; latest slice is in an open PR) |
+| **Implemented** | **15** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 4, Module 6: 3) |
 | **Remaining** | **~21–32** |
 | — engineering | ~12–19 |
 | — verification / hardening | ~9–13 |
-| **Total scope** | **~35–46** |
+| **Total scope** | **~36–47** |
 
 The itemized ranges are Module 3: 1–2, Module 4: 0, Module 5 persistence
-milestone: 0, Module 6: 4–6, Module 7: 12–18, and Module 8: 4–6. Open
-Module 5 consumer/integration work is not separately sized and may add slices.
+milestone: 0, Module 6: 4–6, Module 7: 12–18, and Module 8: 4–6. The Module 6 range retains a slot for the newly found MIME
+containment blocker. Open Module 5 consumer/integration work is not separately sized and may add slices.
 
 **Roughly 30–40% of the estimated slice count is implemented**, not necessarily
 30–40% of the time or effort. The presentation and integration modules

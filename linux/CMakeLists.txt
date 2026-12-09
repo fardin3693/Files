@@ -89,13 +89,16 @@ target_link_libraries(files-settings-core PUBLIC Qt6::Core LibArchive::LibArchiv
 target_include_directories(files-settings-core PUBLIC src)
 files_enable_warnings(files-settings-core)
 
-# Module 6, slice 1: headless MIME/open-with capability detection. Probes
-# xdg-mime/gio against caller-injected executable search paths (never runs
-# them) and resolves default handlers from caller-injected synthetic
-# mimeapps.list files and desktop-entry roots (never touches $HOME, XDG_*, or
-# the host desktop configuration). Qt Core only.
+# Module 6, slices 1-2: headless desktop capability detection. Slice 1
+# probes xdg-mime/gio against caller-injected executable search paths (never
+# runs them) and resolves default handlers from caller-injected synthetic
+# mimeapps.list files and desktop-entry roots. Slice 2 detects freedesktop
+# Trash capabilities (Trash layout, per-mount candidates, .trashinfo
+# contract) from caller-injected roots without writing anything. Neither
+# touches $HOME, XDG_*, or the host desktop configuration. Qt Core only.
 add_library(files-desktop-integrations STATIC
     src/integrations/mime_open_with.cpp
+    src/integrations/trash_capability.cpp
 )
 target_link_libraries(files-desktop-integrations PUBLIC Qt6::Core)
 target_include_directories(files-desktop-integrations PUBLIC src/integrations)
@@ -243,6 +246,15 @@ if(BUILD_TESTING)
     target_link_libraries(desktop-mime-test PRIVATE files-desktop-integrations)
     files_enable_warnings(desktop-mime-test)
     add_test(NAME desktop-mime COMMAND desktop-mime-test)
+
+    # Module 6, slice 2: freedesktop Trash capability detection. Headless
+    # QCoreApplication; every fixture is a disposable QTemporaryDir,
+    # .trashinfo fixtures are written by the test and read back by the
+    # module, and nothing is moved, deleted, purged, restored, or created.
+    add_executable(desktop-trash-test tests/trash_capability_test.cpp)
+    target_link_libraries(desktop-trash-test PRIVATE files-desktop-integrations)
+    files_enable_warnings(desktop-trash-test)
+    add_test(NAME desktop-trash COMMAND desktop-trash-test)
 
     # A statically built Qt resolves platform plugins at build time; link the
     # offscreen plugin explicitly when the Qt we found is static (recipe in

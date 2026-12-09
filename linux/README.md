@@ -160,6 +160,60 @@ Launching handlers, app-picker UI, portals, MIME service installation, and any
 wiring into the prototype shell remain unimplemented and unverified; see
 `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`.
 
+## Module 6, slice 2 — Trash spec capability detection
+
+`src/integrations/trash_capability.{h,cpp}` (same `files-desktop-integrations`
+library, Qt Core + POSIX only, no new dependencies) is a **read-only**
+detection boundary for the freedesktop Trash specification. It reports whether
+a usable Trash exists for caller-injected roots; it never creates, moves,
+deletes, purges, or restores anything, never calls `trashItems()`, and never
+consults the real `$HOME`/`XDG_DATA_HOME`.
+
+- `checkTrashDirectory(trashDir, uid)` validates one Trash directory in spec
+  layout order (`Trash/`, then `files/`, then `info/`) with `lstat()`-based
+  checks: symlinks are refused and never followed (`TrashAvailability::Symlink`),
+  non-directories report `NotDirectory`, a different owner reports
+  `OwnershipMismatch`, `access(W_OK|X_OK)` failure reports `Unwritable`, and
+  `statvfs()` upgrades those to `ReadOnlyFilesystem` (`ST_RDONLY`) or
+  `VolumeFull` (zero available bytes) when applicable. Each report carries
+  the per-path checks, device id, capacity, and diagnostics.
+- `detectTrashCapabilities(inputs)` applies the spec's ordering to an injected
+  data root and mount list: the home `Trash` first, then per-mount candidates.
+  A mount's `$topdir/.Trash` is used only when it is a directory (not a
+  symlink), has the sticky bit, and is owned by the target uid — otherwise the
+  candidate resolves to `$topdir/.Trash-$uid`, and the ignored-`.Trash` reason
+  is recorded. Nothing is created; missing layouts simply report `Missing`.
+- `TrashCapabilityReport::selectTrashForDevice(deviceId, hasDeviceId)` picks
+  the home Trash (`-1`), a per-mount fallback index (`>= 0`) for cross-device
+  items, or none (`-2`). It reports candidacy only — no move is performed.
+  Without a uid every result fails closed as `InvalidInput`.
+- `.trashinfo` contract: `parseTrashInfoContent()` validates `[Trash Info]`,
+  percent-decoded absolute `Path=` (round-tripped by
+  `encodeTrashInfoPath()`/`decodeTrashInfoPath()`; rejects root, relative,
+  bad escapes, NUL, invalid UTF-8), and a real calendar
+  `DeletionDate=YYYY-MM-DDTHH:MM:SS`; duplicate keys are first-wins with
+  diagnostics and unknown keys are ignored. `readTrashInfoFile()` opens with
+  `O_RDONLY|O_CLOEXEC|O_NONBLOCK|O_NOFOLLOW`, re-checks `fstat()` for a regular
+  file (directories, FIFOs, and symlinks report `NotRegular`, so a FIFO cannot
+  block the caller), and enforces a 64 KiB / 64-line cap.
+- `tests/trash_capability_test.cpp` (`desktop-trash`) — seven headless groups
+  on disposable `QTemporaryDir` fixtures: home layout checks (usable, missing,
+  file-in-place, symlinked root/subdirectory, unwritable, wrong-uid via injected
+  uid rather than `chown`, invalid input), per-mount candidates (`.Trash-<uid>`,
+  sticky+owned `.Trash/<uid>`, non-sticky, foreign-owned, file/symlink `.Trash`,
+  bad mount points), `.trashinfo` parsing and file reading (round-trip,
+  CRLF/BOM, leap-year and calendar validation, structural violations, percent
+  escapes, oversized, symlink, FIFO), input validation and diagnostics,
+  cross-device selection (real `/dev/shm` vs `/tmp` device check), and the
+  no-write guarantee (every fixture directory is empty afterwards). `.trashinfo`
+  fixtures are written by the test and only read by the module.
+
+`trashItems()` in `src/fs/file_operations.cpp` keeps its own freedesktop
+pre-validation (Module 4, slice 2) unchanged; this slice describes and mirrors
+that spec order for reporting only. Trash browsing, emptying/restoring UI,
+per-mount Trash creation, portals, and any shell wiring remain unimplemented
+and unverified; see `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`.
+
 ## Settings archive and import recovery (Module 5, slice 4)
 
 `src/settings/settings_archive.{h,cpp}` implements a bounded ZIP boundary using
@@ -284,15 +338,16 @@ remains unverified.
 
 ## Current verification status
 
-- Build: **the prototype and all 14 test executables compile with no warnings**
+- Build: **the prototype and all 15 test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against Qt 6.5.3 built from the pinned `qtbase`
   tag inside the sandbox. Settings-store (14 groups), settings-adapters (7
-  groups), settings-archive (12 groups), and desktop-mime (6 groups) passed
-  ASan + UBSan + LSan; see `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for commands
-  and exact results.
-- Tests: **13/14** CTest targets pass with the static `-no-icu` build. The sole
+  groups), settings-archive (12 groups), desktop-mime (6 groups), and
+  desktop-trash (7 groups) passed ASan + UBSan + LSan; see
+  `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` and
+  `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` for commands and exact results.
+- Tests: **14/15** CTest targets pass with the static `-no-icu` build. The sole
   failure is `name-comparison`, because POSIX collation in this Qt build does
-  not support case-insensitive comparison (`A`/`a`). All **14/14** pass when
+  not support case-insensitive comparison (`A`/`a`). All **15/15** pass when
   re-linked against the ICU-enabled Qt 6.5.3 runtime
   (`PySide6-Essentials==6.5.3` wheel; recipe in
   `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's ownership
@@ -357,7 +412,7 @@ ctest --test-dir linux/build --output-on-failure
 
 `deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
 `fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`,
-`settings-adapters`, and `desktop-mime` need no display: they use
+`settings-adapters`, `desktop-mime`, and `desktop-trash` need no display: they use
 `QCoreApplication`, in-memory models, synthetic environments/hooks, and
 disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use
 `QApplication` offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run

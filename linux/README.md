@@ -250,16 +250,18 @@ remains unverified.
 
 ## Current verification status
 
-- Build: **the prototype and all 12 test executables compile with no warnings**
+- Build: **the prototype and all 13 test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against Qt 6.5.3 built from the pinned `qtbase`
-  tag inside the sandbox. The new/changed settings and adapter targets pass
-  AddressSanitizer + UndefinedBehaviorSanitizer + LeakSanitizer.
-- Tests: 11/12 CTest targets pass with the static `-no-icu` build. The sole
+  tag inside the sandbox. Settings-store (14 groups), settings-adapters (7
+  groups), and settings-archive (12 groups) passed ASan + UBSan + LSan; see
+  `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for commands and exact results.
+- Tests: **12/13** CTest targets pass with the static `-no-icu` build. The sole
   failure is `name-comparison`, because POSIX collation in this Qt build does
-  not support case-insensitive comparison (`A`/`a`). All 12 pass when re-linked
-  against the ICU-enabled Qt 6.5.3 runtime (`PySide6-Essentials==6.5.3` wheel;
-  recipe in `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's
-  ownership test reports its expected sandbox `chown` skip and exits successfully.
+  not support case-insensitive comparison (`A`/`a`). All **13/13** pass when
+  re-linked against the ICU-enabled Qt 6.5.3 runtime
+  (`PySide6-Essentials==6.5.3` wheel; recipe in
+  `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's ownership
+  test reports its expected sandbox `chown` skip and exits successfully.
 - Runtime: the Details view, `FsEntryModel`, `NameOrderProxyModel`, live
   `DirectoryWatcher` batches, `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link
   dimming, read-only `Drives` formatting, sandboxed rename/trash, and the

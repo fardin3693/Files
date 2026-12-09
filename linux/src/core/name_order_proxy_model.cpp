@@ -2,6 +2,7 @@
 #include "name_order_proxy_model.h"
 
 #include "deterministic_order.h"
+#include "entry_model_roles.h"
 #include "item_classification.h"
 
 namespace files::core {
@@ -44,6 +45,51 @@ void NameOrderProxyModel::setSortKeyProviders(SizeProvider sizeProvider,
     resync();
 }
 
+void NameOrderProxyModel::setSortOptionsSnapshot(
+    const files::settings::SortOptionsSnapshot &snapshot)
+{
+    m_sortOptions = snapshot;
+    m_hasSortOptions = true;
+    m_requestedOrder = snapshot.direction == files::settings::SortDirection::Descending
+                           ? Qt::DescendingOrder
+                           : Qt::AscendingOrder;
+
+    // Only the sort keys already supported by Module 3 are connected here.
+    // Unknown, grouping, property, and Type requests stay represented in the
+    // snapshot but are not silently mapped to a different column.
+    m_activeColumn = -1;
+    switch (snapshot.sortOption) {
+    case files::settings::SortOption::Name:
+        m_activeColumn = nameColumn;
+        break;
+    case files::settings::SortOption::Size:
+        m_activeColumn = sizeColumn;
+        break;
+    case files::settings::SortOption::DateModified:
+        m_activeColumn = dateColumn;
+        break;
+    default:
+        break;
+    }
+
+    invalidateAllLevels();
+    invalidateFilter();
+    resync();
+}
+
+bool NameOrderProxyModel::filterAcceptsRow(int sourceRow,
+                                           const QModelIndex &sourceParent) const
+{
+    if (!m_hasSortOptions || !sourceModel())
+        return true;
+    const QModelIndex sourceIndex = sourceModel()->index(sourceRow, 0, sourceParent);
+    if (!sourceIndex.isValid())
+        return false;
+    const bool dotFile = sourceIndex.data(IsDotFileDataRole).toBool();
+    const bool explicitlyHidden = sourceIndex.data(IsExplicitHiddenDataRole).toBool();
+    return m_sortOptions.hiddenItems.isVisible(dotFile, explicitlyHidden);
+}
+
 QString NameOrderProxyModel::nameAt(const QModelIndex &index) const
 {
     if (!index.isValid())
@@ -82,7 +128,14 @@ NameOrderProxyModel::Level NameOrderProxyModel::buildLevel(const QModelIndex &so
         // places its key's false first, so the two are complementary. The
         // defaults (no settings UI in this slice) keep folders first in both
         // sort directions — see item_classification.h for the Linux mapping.
-        grouping.append(!prioritizeFilesOrFolders(isDirectory));
+        const bool sortFilesFirst = m_hasSortOptions
+            ? m_sortOptions.sortFilesFirst
+            : kSortFilesFirst;
+        const bool sortDirectoriesAlongsideFiles = m_hasSortOptions
+            ? m_sortOptions.sortDirectoriesAlongsideFiles
+            : kSortDirectoriesAlongsideFiles;
+        grouping.append(!prioritizeFilesOrFolders(isDirectory, sortFilesFirst,
+                                                  sortDirectoriesAlongsideFiles));
     }
 
     // Column keys for the migrated columns: raw properties only, never the
@@ -196,8 +249,12 @@ void NameOrderProxyModel::invalidateAllLevels()
 
 void NameOrderProxyModel::resync()
 {
-    if (!sourceModel() || m_activeColumn < 0)
+    if (!sourceModel())
         return;
+    if (m_activeColumn < 0) {
+        QSortFilterProxyModel::sort(-1, Qt::AscendingOrder);
+        return;
+    }
 
     if (isMigratedColumn(m_activeColumn)) {
         // Ranks were dropped; this re-ranks and re-sorts the proxy in a batch.
@@ -230,12 +287,18 @@ void NameOrderProxyModel::connectSource()
     // neither the tie-break nor the active key — a Size update while sorting
     // by Name — cannot change the order and is ignored.
     connect(sourceModel(), &QAbstractItemModel::dataChanged, this,
-            [this](const QModelIndex &topLeft, const QModelIndex &bottomRight, const QList<int> &) {
+            [this](const QModelIndex &topLeft, const QModelIndex &bottomRight,
+                   const QList<int> &roles) {
                 const bool touchesName =
                     topLeft.column() <= nameColumn && bottomRight.column() >= nameColumn;
                 const bool touchesActiveKey =
                     m_activeColumn > nameColumn &&
                     topLeft.column() <= m_activeColumn && bottomRight.column() >= m_activeColumn;
+                const bool touchesVisibility = roles.isEmpty()
+                    || roles.contains(IsDotFileDataRole)
+                    || roles.contains(IsExplicitHiddenDataRole);
+                if (touchesVisibility)
+                    invalidateFilter();
                 if (!touchesName && !touchesActiveKey)
                     return;
                 invalidateAllLevels();
@@ -257,6 +320,8 @@ void NameOrderProxyModel::setSourceModel(QAbstractItemModel *sourceModel)
     invalidateAllLevels();
     QSortFilterProxyModel::setSourceModel(sourceModel);
     connectSource();
+    invalidateFilter();
+    resync();
 }
 
 void NameOrderProxyModel::sort(int column, Qt::SortOrder order)

@@ -59,13 +59,14 @@ pacman -Q qt6-base qt6-wayland cmake
 
 ## Out of scope (later modules)
 
-Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, full 174-action system, status selection counts, archives, tags, git, previews, properties, settings migration, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets.
+Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, the full 174-action system, status selection counts, settings/import UI, archive import/export, tag UI, git, previews, properties, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets. Module 5 now has headless preference adapters, but none are wired to the shell or presented in UI.
 
-## Settings store core (Module 5, slice 2)
+## Settings persistence and adapters (Module 5, slices 2–3)
 
-`src/settings/` (`files-settings-core`, Qt Core only) is the headless
-persistence core from `docs/OMARCHY-SETTINGS-INVENTORY.md` §5; it is **not yet
-wired to the shell or to any preference** (that is Module 5 slice 3 / Module 7):
+`src/settings/` (`files-settings-core`, Qt Core plus POSIX file/xattr APIs)
+contains the headless persistence core and preference adapters from
+`docs/OMARCHY-SETTINGS-INVENTORY.md` §5–§6. It is **not wired to the prototype
+shell** and adds no Settings UI:
 
 - `settings_roots.{h,cpp}` — `SettingsRoots` (config/data/cache) with
   `explicitRoots()` for tests/prototype and `rootsFromEnvironment()` for
@@ -83,9 +84,46 @@ wired to the shell or to any preference** (that is Module 5 slice 3 / Module 7):
   (read-modify-write under the lock), corrupt-file backups under
   `<config>/files/backups/`, read-only behavior for newer schemas / failed
   backups / unreadable files, and an injectable `FailureHook` for tests.
-- `tests/settings_store_test.cpp` (`settings-store`) — 13 fixture-only groups
-  on `QTemporaryDir` roots and a synthetic environment; see
-  `docs/OMARCHY-SETTINGS-STORE-SLICE.md` §3.
+- `tests/settings_store_test.cpp` (`settings-store`) — 14 fixture-only groups
+  on `QTemporaryDir` roots and a synthetic environment, including no-follow
+  Config/Data paths, symlink rejection, FIFO/non-regular-file rejection, and
+  atomic-write/recovery failures; see `docs/OMARCHY-SETTINGS-STORE-SLICE.md` §3
+  and the audit addendum in `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`.
+
+## Preference adapters (Module 5, slice 3)
+
+`preference_types.h`, `raw_json_values.{h,cpp}`, and
+`preference_adapters.{h,cpp}` add:
+
+- `LayoutPreferencesStore` under Config (`layout_preferences.json`), with
+  global defaults, path lookup plus revalidated `(st_dev, st_ino)` rename
+  fallback, raw unknown-field preservation, and explicit migration from legacy
+  column objects to `Columns` / `ColumnOrder` arrays.
+- `FileTagDefinitionsStore` under Config (`filetags.json`) with the four stable
+  reference UIDs and a `FileTagAssociationStore` under Data (`file_tags.json`)
+  that uses descriptor-based `user.files.tags` xattrs without following a
+  symlink. Unsupported/denied xattrs use the versioned XDG Data fallback;
+  fallback identity is validated before reattaching associations after rename
+  or same-path replacement.
+- `FavoritesStore` under Data (`pinned_folders.json`), preserving order,
+  deduplicating normalized absolute paths, retaining unmounted paths, and
+  keeping opaque entries through edits.
+- `ActionSettingsAdapter` for `ActionsV2`, toolbar contexts/default metadata,
+  and `ContextMenuSettingsAdapter` for reference-defined visibility keys.
+  Missing/null/empty actions mean built-in defaults; an explicit empty
+  `KeyBinding` means unbound; an explicit empty toolbar array remains a custom
+  empty override.
+- `SortOptionsSnapshot` and `HiddenItemPolicy`, plus the `FsEntryModel` roles
+  and `NameOrderProxyModel` input boundary. Name/Size/Date modified sorting,
+  folder/file priority toggles, and separate dotfile/explicit-hidden filtering
+  are supported; Group-by rendering and Type ordering remain out of scope.
+- `tests/settings_adapters_test.cpp` (`settings-adapters`) — seven headless
+  groups using `QTemporaryDir`, an in-memory source model, deterministic xattr
+  hooks, and one real descriptor-based xattr round-trip-or-fallback probe.
+  No real `$HOME`, XDG directory, mount, or Trash is used.
+
+Archive import/export, Windows path translation, one-click migration,
+transaction journaling, and settings pages remain Module 5 slices 4 / 7.
 
 ## Filesystem foundation & shell wiring (Module 4, slices 1–4)
 
@@ -167,7 +205,7 @@ wired to the shell or to any preference** (that is Module 5 slice 3 / Module 7):
   - Presents Name, Size (blank for directories, IEC bytes for files/symlinks),
     Type, and Date modified; dims hidden entries and broken/loop symlinks via
     `Qt::ForegroundRole`; owns no ordering (`sort()` is a no-op) so all migrated
-    sorting runs through unmodified `NameOrderProxyModel`.
+    sorting runs through `NameOrderProxyModel`.
   - Applies `DirectoryWatcher` batches in place (`Created`, `Modified`,
     `AttributesChanged`, `Deleted`, `Renamed`, `MovedIn`, `MovedOut`), reconciles
     via `listDirectory()` on `rescanRequired`, re-targets its single active
@@ -190,23 +228,22 @@ remains unverified.
 
 ## Current verification status
 
-- Build: **the prototype and all ten test executables compile with no warnings**
-  (`-Wall -Wextra -Wpedantic`) against a Qt 6.5.3 built from the pinned `qtbase`
-  tag inside the sandbox, and pass AddressSanitizer + UndefinedBehaviorSanitizer +
-  LeakSanitizer cleanly.
-- Tests: nine of the ten CTest targets pass with that static `-no-icu` build
-  (`deterministic-order`, `name-order-proxy`, `sort-parity`, `sort-parity-view`,
-  `fs-foundation`, `fs-operations`, `fs-watcher`, `fs-mounts`, `fs-wiring`).
-  `name-comparison` aborts there only because the sandbox Qt was configured
-  without ICU, which disables case-insensitive collation ("Case insensitive
-  sorting unsupported in the posix collation implementation"). All ten pass when
-  re-linked against an ICU-enabled Qt 6.5.3 runtime (`PySide6-Essentials==6.5.3`
-  wheel; recipe in `docs/OMARCHY-NAME-SORT-SLICE.md`).
+- Build: **the prototype and all 12 test executables compile with no warnings**
+  (`-Wall -Wextra -Wpedantic`) against Qt 6.5.3 built from the pinned `qtbase`
+  tag inside the sandbox. The new/changed settings and adapter targets pass
+  AddressSanitizer + UndefinedBehaviorSanitizer + LeakSanitizer.
+- Tests: 11/12 CTest targets pass with the static `-no-icu` build. The sole
+  failure is `name-comparison`, because POSIX collation in this Qt build does
+  not support case-insensitive comparison (`A`/`a`). All 12 pass when re-linked
+  against the ICU-enabled Qt 6.5.3 runtime (`PySide6-Essentials==6.5.3` wheel;
+  recipe in `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's
+  ownership test reports its expected sandbox `chown` skip and exits successfully.
 - Runtime: the Details view, `FsEntryModel`, `NameOrderProxyModel`, live
   `DirectoryWatcher` batches, `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link
-  dimming, read-only `Drives` formatting, and sandboxed rename/trash were
-  exercised headlessly (`QT_QPA_PLATFORM=offscreen`) on disposable temporary
-  directories.
+  dimming, read-only `Drives` formatting, sandboxed rename/trash, and the
+  settings adapter's separate dotfile/explicit-hidden policy were exercised
+  headlessly on disposable fixtures. No persisted settings are yet loaded by
+  the prototype shell.
 - Desktop parity: **unverified**. No display server, AT-SPI, Hyprland, or
   Wayland session exists in the sandbox, and no Omarchy/Arch packaging was run.
   Keyboard paths, trash, and visual behavior still need the deferred Omarchy
@@ -227,8 +264,9 @@ in `src/core/`. `NameOrderProxyModel` sits between `FsEntryModel` and the
 - the proxy compares only precomputed ranks, and always asks Qt to sort the
   active column ascending, because Qt encodes descending by swapping `lessThan`
   arguments; descending reverses the rank keys and name tie-break, never the
-  directory grouping (directories first in both directions, hard-coded defaults
-  in `src/core/item_classification.h`);
+  directory grouping (directories first in both directions by default); when a
+  `SortOptionsSnapshot` is supplied, the folder/file priority inputs replace
+  those defaults. The prototype shell does not yet supply persisted options.
 - Type (and unknown columns) mirror source enumeration order (`FsEntryModel::sort()`
   is a no-op), because the reference's `ItemType` is a localized
   extension-derived label — a documented gap;
@@ -240,12 +278,15 @@ See `docs/OMARCHY-NAME-SORT-SLICE.md` for the name slice's acceptance checklist
 and `docs/OMARCHY-SORT-PARITY-SLICE.md` for the sort-parity slice's recorded
 decisions, B1–B10 results, verification matrix, and what remains unverified.
 
-**Remaining gaps:** Type column ordering (locale-dependent label order, not the
-reference's `ItemType` semantics), the reference's `SortOptions` surface
-(user-facing grouping toggles, extra sort options — no settings UI by design),
-and Windows-only classifications (`.lnk`/`.url`, archive containers, reparse-point
-shortcuts), which belong to the archives/integrations module. All are listed in
-`docs/OMARCHY-SORT-PARITY-SLICE.md` (B7).
+**Remaining gaps:** Group-by section rendering and Type-column ordering
+(locale-dependent labels, not the reference's `ItemType` semantics) remain
+unimplemented. `SortOptionsSnapshot` now carries sort/group/visibility values;
+`NameOrderProxyModel` consumes supported sort keys, direction, folder/file
+priority flags, and hidden-item switches as inputs. `linux/src/main.cpp` does
+not yet load settings or call this adapter boundary, and no Settings UI exists.
+Windows-only classifications (`.lnk`/`.url`, archive containers,
+reparse-point shortcuts) remain Module 6 work. See B7 and the Module 5 slice 3
+addendum in `docs/OMARCHY-SORT-PARITY-SLICE.md`.
 
 To run the focused tests:
 
@@ -256,11 +297,12 @@ ctest --test-dir linux/build --output-on-failure
 ```
 
 `deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
-`fs-operations`, `fs-watcher`, `fs-mounts`, and `settings-store` need no
-display: they use `QCoreApplication`, in-memory models, synthetic environments,
-and disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use `QApplication`
-offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run may point at a
-real home directory or real user Trash.
+`fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`, and
+`settings-adapters` need no display: they use `QCoreApplication`, in-memory
+models, synthetic environments/hooks, and disposable `QTemporaryDir` fixtures.
+`sort-parity-view` and `fs-wiring` use `QApplication` offscreen
+(`QT_QPA_PLATFORM=offscreen`). No test or manual run may point at a real home
+directory or real user Trash.
 
 For the ICU-enabled re-check (a `-no-icu` Qt cannot do case-insensitive
 collation), use the checked-in helper rather than rebuilding the procedure by

@@ -31,10 +31,12 @@
 #include "../fs/entry_metadata.h"
 #include "../fs/file_operations.h"
 #include "../fs/mount_discovery.h"
+#include "entry_model_roles.h"
 
 #include <QAbstractTableModel>
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QVector>
 
@@ -58,13 +60,14 @@ public:
     };
 
     enum Role {
-        FilePathRole = Qt::UserRole + 1,
-        FileNameRole,
-        IsDirectoryRole,
-        IsHiddenRole,
-        IsBrokenLinkRole,
-        SizeBytesRole,
-        LastModifiedRole
+        FilePathRole = FilePathDataRole,
+        FileNameRole = FileNameDataRole,
+        IsDirectoryRole = IsDirectoryDataRole,
+        IsHiddenRole = IsDotFileDataRole,
+        IsBrokenLinkRole = IsBrokenLinkDataRole,
+        SizeBytesRole = SizeBytesDataRole,
+        LastModifiedRole = LastModifiedDataRole,
+        IsExplicitHiddenRole = IsExplicitHiddenDataRole
     };
 
     explicit FsEntryModel(const QString &sandboxRoot, QObject *parent = nullptr);
@@ -88,6 +91,11 @@ public:
     QString sandboxRoot() const { return m_sandboxRoot; }
     files::fs::DirectoryError lastDirectoryError() const { return m_lastDirectoryError; }
     int unreadableEntryCount() const { return m_unreadableEntryCount; }
+
+    // Explicit hidden markers (for example a parent `.hidden` file or a future
+    // provider flag) are supplied by presentation/integration code. The model
+    // reports them through IsExplicitHiddenRole; it does not hide rows itself.
+    void setExplicitlyHiddenPaths(const QSet<QString> &absolutePaths);
 
     // Containment check backed by `files::fs` (`isCanonicalPathInside` for
     // existing targets, lexical + canonical parent check for symlinks inside
@@ -165,6 +173,7 @@ private:
 
     QString m_sandboxRoot;
     QString m_rootPath;
+    QSet<QString> m_explicitlyHiddenPaths;
     QVector<files::fs::EntryMetadata> m_entries;
     QHash<QString, int> m_rowByName;
     files::fs::DirectoryError m_lastDirectoryError;

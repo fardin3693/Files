@@ -3,7 +3,9 @@
 #include "settings/settings_store.h"
 
 #include <QDateTime>
+#include <QFile>
 #include <QLockFile>
+#include <QStringList>
 #include <QRandomGenerator>
 
 #include <cerrno>
@@ -28,25 +30,70 @@ QString errnoText(int errnoValue)
     return errnoValue == 0 ? QString() : QString::fromLocal8Bit(std::strerror(errnoValue));
 }
 
-// mkdir -p with owner-only permissions (subject to umask). Existing
-// directories are accepted whatever their mode; a non-directory in the way is
-// an error.
-int makeDirectoryTree(const QString &path)
+// Open an absolute directory one component at a time. O_NOFOLLOW on each
+// openat prevents a store-controlled config/data path from traversing a
+// symlink (including an existing intermediate component).
+int openDirectoryNoFollow(const QString &path, int *error)
 {
-    const QByteArray native = path.toLocal8Bit();
-    for (int i = 1; i <= native.size(); ++i) {
-        if (i != native.size() && native[i] != '/')
-            continue;
-        const QByteArray prefix = native.left(i);
-        struct stat st;
-        if (::stat(prefix.constData(), &st) == 0) {
-            if (!S_ISDIR(st.st_mode))
-                return ENOTDIR;
-            continue;
-        }
-        if (::mkdir(prefix.constData(), 0700) != 0 && errno != EEXIST)
-            return errno;
+    if (!path.startsWith(QLatin1Char('/')) || path.contains(QChar::Null)) {
+        *error = EINVAL;
+        return -1;
     }
+    int directoryFd = ::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (directoryFd < 0) {
+        *error = errno;
+        return -1;
+    }
+    const QStringList components = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (const QString &component : components) {
+        const QByteArray nativeComponent = QFile::encodeName(component);
+        const int nextFd = ::openat(directoryFd, nativeComponent.constData(),
+                                    O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        if (nextFd < 0) {
+            *error = errno;
+            ::close(directoryFd);
+            return -1;
+        }
+        ::close(directoryFd);
+        directoryFd = nextFd;
+    }
+    *error = 0;
+    return directoryFd;
+}
+
+// mkdir -p with owner-only permissions (subject to umask), refusing to follow
+// symlinks in every component. Existing ordinary directories are accepted
+// whatever their mode; a non-directory in the way is an error.
+int makeDirectoryTreeNoFollow(const QString &path)
+{
+    if (!path.startsWith(QLatin1Char('/')) || path.contains(QChar::Null))
+        return EINVAL;
+    int directoryFd = ::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (directoryFd < 0)
+        return errno;
+    const QStringList components = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (const QString &component : components) {
+        const QByteArray nativeComponent = QFile::encodeName(component);
+        int nextFd = ::openat(directoryFd, nativeComponent.constData(),
+                              O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        if (nextFd < 0 && errno == ENOENT) {
+            if (::mkdirat(directoryFd, nativeComponent.constData(), 0700) != 0 && errno != EEXIST) {
+                const int result = errno;
+                ::close(directoryFd);
+                return result;
+            }
+            nextFd = ::openat(directoryFd, nativeComponent.constData(),
+                              O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        }
+        if (nextFd < 0) {
+            const int result = errno;
+            ::close(directoryFd);
+            return result;
+        }
+        ::close(directoryFd);
+        directoryFd = nextFd;
+    }
+    ::close(directoryFd);
     return 0;
 }
 
@@ -61,27 +108,24 @@ int writeAll(int fd, const QByteArray &bytes)
                 continue;
             return errno;
         }
+        if (written == 0)
+            return EIO;
         data += written;
         remaining -= written;
     }
     return 0;
 }
 
-int fsyncDirectory(const QString &directory)
-{
-    const int fd = ::open(directory.toLocal8Bit().constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0)
-        return errno;
-    int result = 0;
-    if (::fsync(fd) != 0)
-        result = errno;
-    ::close(fd);
-    return result;
-}
-
 QString utcStamp()
 {
     return QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
+}
+
+bool isSafeLeafName(const QString &fileName)
+{
+    return !fileName.isEmpty() && fileName != QStringLiteral(".")
+           && fileName != QStringLiteral("..") && !fileName.contains(QLatin1Char('/'))
+           && !fileName.contains(QChar::Null);
 }
 
 // Parses the schema member. Returns false (with *version untouched) when the
@@ -169,9 +213,16 @@ QString loadStateName(LoadState state)
 
 SettingsStore::SettingsStore(const SettingsRoots &roots, const QString &fileName,
                              SettingsStoreOptions options)
+    : SettingsStore(roots, fileName, SettingsStoreArea::Config, std::move(options))
+{
+}
+
+SettingsStore::SettingsStore(const SettingsRoots &roots, const QString &fileName,
+                             SettingsStoreArea area, SettingsStoreOptions options)
     : m_roots(roots)
     , m_fileName(fileName)
-    , m_path(roots.appConfigDir() + QLatin1Char('/') + fileName)
+    , m_directory(area == SettingsStoreArea::Data ? roots.appDataDir() : roots.appConfigDir())
+    , m_path(m_directory + QLatin1Char('/') + fileName)
     , m_options(std::move(options))
 {
 }
@@ -209,19 +260,52 @@ bool SettingsStore::isReadOnly() const
 SettingsStore::DiskRead SettingsStore::readDisk() const
 {
     DiskRead read;
-    if (!m_roots.isValid()) {
+    if (!m_roots.isValid() || !isSafeLeafName(m_fileName)) {
         read.error = makeDiagnostic(SettingsErrorKind::InvalidRoots, 0,
-                                    QStringLiteral("settings roots are not absolute paths"),
-                                    QStringLiteral("construct the store with explicitRoots() or a valid XDG environment"));
+                                    QStringLiteral("settings roots or store file name are invalid"),
+                                    QStringLiteral("construct the store with explicitRoots() or a valid XDG environment and a leaf file name"));
         return read;
     }
-    const int fd = ::open(m_path.toLocal8Bit().constData(), O_RDONLY | O_CLOEXEC);
+    int directoryError = 0;
+    const int directoryFd = openDirectoryNoFollow(m_directory, &directoryError);
+    if (directoryFd < 0) {
+        if (directoryError == ENOENT)
+            return read; // no directory means the store is missing
+        read.error = makeDiagnostic(SettingsErrorKind::ReadFailed, directoryError,
+                                    QStringLiteral("cannot open settings directory without following symlinks"),
+                                    QStringLiteral("fix the directory path or permissions; the store stays read-only"));
+        return read;
+    }
+    const QByteArray nativeName = QFile::encodeName(m_fileName);
+    // Settings are regular files. O_NONBLOCK prevents a malicious or
+    // accidental FIFO at this path from hanging startup before fstat can
+    // reject it; the flag has no effect on ordinary files.
+    const int fd = ::openat(directoryFd, nativeName.constData(),
+                            O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    const int openError = errno;
+    ::close(directoryFd);
     if (fd < 0) {
-        if (errno == ENOENT)
+        if (openError == ENOENT)
             return read; // missing is not an error
-        read.error = makeDiagnostic(SettingsErrorKind::ReadFailed, errno,
-                                    QStringLiteral("cannot open settings file"),
-                                    QStringLiteral("fix the file's permissions; the store stays read-only"));
+        read.error = makeDiagnostic(SettingsErrorKind::ReadFailed, openError,
+                                    QStringLiteral("cannot open settings file without following symlinks"),
+                                    QStringLiteral("fix the file's permissions or replace the symlink; the store stays read-only"));
+        return read;
+    }
+    struct stat fileStatus {};
+    if (::fstat(fd, &fileStatus) != 0) {
+        const int statError = errno;
+        ::close(fd);
+        read.error = makeDiagnostic(SettingsErrorKind::ReadFailed, statError,
+                                    QStringLiteral("cannot inspect settings file"),
+                                    QStringLiteral("check the storage device; the store stays read-only"));
+        return read;
+    }
+    if (!S_ISREG(fileStatus.st_mode)) {
+        ::close(fd);
+        read.error = makeDiagnostic(SettingsErrorKind::ReadFailed, EINVAL,
+                                    QStringLiteral("settings path is not a regular file"),
+                                    QStringLiteral("replace it with a regular JSON file; the store stays read-only"));
         return read;
     }
     read.exists = true;
@@ -551,13 +635,18 @@ SettingsDiagnostic SettingsStore::ensureDirectories() const
                               QStringLiteral("settings roots are not absolute paths"),
                               QStringLiteral("construct the store with explicitRoots() or a valid XDG environment"));
     }
+    if (!isSafeLeafName(m_fileName)) {
+        return makeDiagnostic(SettingsErrorKind::InvalidRoots, 0,
+                              QStringLiteral("settings file name must be one safe path component"),
+                              QStringLiteral("construct the store with a leaf file name"));
+    }
     int result = injected(WriteStage::EnsureDirectory);
     if (result == 0)
-        result = makeDirectoryTree(m_roots.appConfigDir());
+        result = makeDirectoryTreeNoFollow(m_directory);
     if (result != 0) {
         return makeDiagnostic(SettingsErrorKind::DirectoryUnavailable, result,
-                              QStringLiteral("cannot create settings directory ") + m_roots.appConfigDir(),
-                              QStringLiteral("check permissions and free space under the config root"));
+                              QStringLiteral("cannot create settings directory without following symlinks: ") + m_directory,
+                              QStringLiteral("check permissions and free space under the selected XDG root"));
     }
     return SettingsDiagnostic();
 }
@@ -568,25 +657,32 @@ SettingsDiagnostic SettingsStore::writeBackup(const QByteArray &bytes, const QSt
     const QString directory = m_roots.backupsDir();
     int result = injected(WriteStage::EnsureDirectory);
     if (result == 0)
-        result = makeDirectoryTree(directory);
+        result = makeDirectoryTreeNoFollow(directory);
     if (result != 0) {
         return makeDiagnostic(SettingsErrorKind::BackupFailed, result,
-                              QStringLiteral("cannot create backup directory ") + directory,
+                              QStringLiteral("cannot create backup directory without following symlinks: ") + directory,
                               QStringLiteral("free space or fix permissions under the config root"));
     }
 
-    const QString base = directory + QLatin1Char('/') + m_fileName + QLatin1Char('.') + tag
-                         + QLatin1Char('-') + utcStamp() + QLatin1Char('-')
-                         + QString::number(static_cast<qint64>(::getpid()));
+    int directoryFd = openDirectoryNoFollow(directory, &result);
+    if (directoryFd < 0) {
+        return makeDiagnostic(SettingsErrorKind::BackupFailed, result,
+                              QStringLiteral("cannot open backup directory without following symlinks: ") + directory,
+                              QStringLiteral("free space or fix permissions under the config root"));
+    }
+
+    const QString base = m_fileName + QLatin1Char('.') + tag + QLatin1Char('-') + utcStamp()
+                         + QLatin1Char('-') + QString::number(static_cast<qint64>(::getpid()));
     int fd = -1;
-    QString candidate;
+    QString candidateName;
     result = injected(WriteStage::BackupCreate);
     if (result == 0) {
         for (int attempt = 0; attempt < 1000; ++attempt) {
-            candidate = attempt == 0 ? base + QStringLiteral(".bak")
-                                     : base + QLatin1Char('-') + QString::number(attempt) + QStringLiteral(".bak");
-            fd = ::open(candidate.toLocal8Bit().constData(),
-                        O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+            candidateName = attempt == 0 ? base + QStringLiteral(".bak")
+                                         : base + QLatin1Char('-') + QString::number(attempt) + QStringLiteral(".bak");
+            const QByteArray nativeName = QFile::encodeName(candidateName);
+            fd = ::openat(directoryFd, nativeName.constData(),
+                          O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
             if (fd >= 0)
                 break;
             if (errno != EEXIST) {
@@ -598,6 +694,7 @@ SettingsDiagnostic SettingsStore::writeBackup(const QByteArray &bytes, const QSt
             result = EEXIST;
     }
     if (result != 0) {
+        ::close(directoryFd);
         return makeDiagnostic(SettingsErrorKind::BackupFailed, result,
                               QStringLiteral("cannot create backup file in ") + directory,
                               QStringLiteral("free space or fix permissions under the config root"));
@@ -611,37 +708,52 @@ SettingsDiagnostic SettingsStore::writeBackup(const QByteArray &bytes, const QSt
         if (result == 0 && ::fsync(fd) != 0)
             result = errno;
     }
-    ::close(fd);
-    if (result == 0)
-        result = fsyncDirectory(directory);
+    if (::close(fd) != 0 && result == 0)
+        result = errno;
+    if (result == 0 && ::fsync(directoryFd) != 0)
+        result = errno;
     if (result != 0) {
-        ::unlink(candidate.toLocal8Bit().constData());
+        const QByteArray nativeName = QFile::encodeName(candidateName);
+        ::unlinkat(directoryFd, nativeName.constData(), 0);
+        ::close(directoryFd);
         return makeDiagnostic(SettingsErrorKind::BackupFailed, result,
-                              QStringLiteral("cannot write backup file ") + candidate,
+                              QStringLiteral("cannot write backup file ") + directory + QLatin1Char('/') + candidateName,
                               QStringLiteral("free space or fix permissions under the config root"));
     }
+    ::close(directoryFd);
     if (backupPath)
-        *backupPath = candidate;
+        *backupPath = directory + QLatin1Char('/') + candidateName;
     return SettingsDiagnostic();
 }
 
 SettingsDiagnostic SettingsStore::atomicReplace(const QByteArray &bytes) const
 {
-    const QString directory = m_roots.appConfigDir();
-    const QString tempPath = m_path + QLatin1Char('.') + QString::number(static_cast<qint64>(::getpid()))
+    int openError = 0;
+    const int directoryFd = openDirectoryNoFollow(m_directory, &openError);
+    if (directoryFd < 0) {
+        return makeDiagnostic(SettingsErrorKind::DirectoryUnavailable, openError,
+                              QStringLiteral("cannot reopen settings directory without following symlinks"),
+                              QStringLiteral("pending changes are retained; fix the directory path and retry"));
+    }
+
+    const QString tempName = m_fileName + QLatin1Char('.') + QString::number(static_cast<qint64>(::getpid()))
                              + QLatin1Char('.')
                              + QString::number(QRandomGenerator::global()->generate64(), 36)
                              + QStringLiteral(".tmp");
-    const QByteArray nativeTemp = tempPath.toLocal8Bit();
+    const QString tempPath = m_directory + QLatin1Char('/') + tempName;
+    const QByteArray nativeTempName = QFile::encodeName(tempName);
+    const QByteArray nativeFileName = QFile::encodeName(m_fileName);
 
     int result = injected(WriteStage::CreateTemp);
     int fd = -1;
     if (result == 0) {
-        fd = ::open(nativeTemp.constData(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+        fd = ::openat(directoryFd, nativeTempName.constData(),
+                      O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
         if (fd < 0)
             result = errno;
     }
     if (result != 0) {
+        ::close(directoryFd);
         return makeDiagnostic(SettingsErrorKind::TempCreateFailed, result,
                               QStringLiteral("cannot create temporary file ") + tempPath,
                               QStringLiteral("pending changes are retained; retry after fixing permissions or space"));
@@ -650,7 +762,8 @@ SettingsDiagnostic SettingsStore::atomicReplace(const QByteArray &bytes) const
     auto fail = [&](SettingsErrorKind kind, int errnoValue, const QString &message) {
         if (fd >= 0)
             ::close(fd);
-        ::unlink(nativeTemp.constData());
+        ::unlinkat(directoryFd, nativeTempName.constData(), 0);
+        ::close(directoryFd);
         return makeDiagnostic(kind, errnoValue, message,
                               QStringLiteral("pending changes are retained and the previous file is intact; retry"));
     };
@@ -675,14 +788,16 @@ SettingsDiagnostic SettingsStore::atomicReplace(const QByteArray &bytes) const
     fd = -1;
 
     result = injected(WriteStage::Rename);
-    if (result == 0 && ::rename(nativeTemp.constData(), m_path.toLocal8Bit().constData()) != 0)
+    if (result == 0 && ::renameat(directoryFd, nativeTempName.constData(),
+                                  directoryFd, nativeFileName.constData()) != 0)
         result = errno;
     if (result != 0)
         return fail(SettingsErrorKind::RenameFailed, result, QStringLiteral("cannot replace settings file"));
 
     result = injected(WriteStage::FsyncDirectory);
-    if (result == 0)
-        result = fsyncDirectory(directory);
+    if (result == 0 && ::fsync(directoryFd) != 0)
+        result = errno;
+    ::close(directoryFd);
     if (result != 0) {
         // The rename already happened; the data is correct but durability of
         // the directory entry is not guaranteed. Report it honestly without

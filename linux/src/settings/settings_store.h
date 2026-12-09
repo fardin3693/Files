@@ -130,6 +130,11 @@ enum class WriteStage {
     BackupFsync
 };
 
+enum class SettingsStoreArea {
+    Config, // <XDG_CONFIG_HOME>/files/<name>
+    Data    // <XDG_DATA_HOME>/files/<name>
+};
+
 QString writeStageName(WriteStage stage);
 
 using FailureHook = std::function<int(WriteStage stage)>;
@@ -165,10 +170,14 @@ struct FlushResult {
 
 class SettingsStore {
 public:
-    // `fileName` is the store's leaf name inside `<configRoot>/files/`
-    // (e.g. "user_settings.json"). Nothing touches the disk until load().
+    // `fileName` is a leaf inside `<configRoot>/files/` by default. The
+    // SettingsStoreArea overload routes data-side stores through the same
+    // lock/temp/fsync/rename/backup machinery under `<dataRoot>/files/`.
+    // Nothing touches the disk until load().
     SettingsStore(const SettingsRoots &roots, const QString &fileName,
                   SettingsStoreOptions options = {});
+    SettingsStore(const SettingsRoots &roots, const QString &fileName,
+                  SettingsStoreArea area, SettingsStoreOptions options = {});
 
     const SettingsRoots &roots() const { return m_roots; }
     QString path() const { return m_path; }
@@ -255,6 +264,7 @@ private:
 
     SettingsRoots m_roots;
     QString m_fileName;
+    QString m_directory;
     QString m_path;
     SettingsStoreOptions m_options;
 

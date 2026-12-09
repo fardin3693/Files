@@ -83,6 +83,22 @@ files::fs::DirectoryWatcher::Options FsEntryModel::watchOptions() const
     return m_watcher->options();
 }
 
+void FsEntryModel::setExplicitlyHiddenPaths(const QSet<QString> &absolutePaths)
+{
+    QSet<QString> normalizedPaths;
+    for (const QString &path : absolutePaths) {
+        if (files::fs::isAbsolutePath(path))
+            normalizedPaths.insert(files::fs::normalizePath(path));
+    }
+    if (normalizedPaths == m_explicitlyHiddenPaths)
+        return;
+    m_explicitlyHiddenPaths = std::move(normalizedPaths);
+    if (!m_entries.isEmpty()) {
+        emit dataChanged(index(0, 0), index(m_entries.size() - 1, ColumnCount - 1),
+                         { IsExplicitHiddenRole });
+    }
+}
+
 bool FsEntryModel::isWithinSandbox(const QString &path) const
 {
     if (path.isEmpty())
@@ -462,6 +478,8 @@ QVariant FsEntryModel::data(const QModelIndex &index, int role) const
         return entry->sizeBytes;
     case LastModifiedRole:
         return entry->lastModified;
+    case IsExplicitHiddenRole:
+        return m_explicitlyHiddenPaths.contains(entry->path);
     default:
         return QVariant();
     }

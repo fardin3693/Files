@@ -61,6 +61,32 @@ pacman -Q qt6-base qt6-wayland cmake
 
 Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, full 174-action system, status selection counts, archives, tags, git, previews, properties, settings migration, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets.
 
+## Settings store core (Module 5, slice 2)
+
+`src/settings/` (`files-settings-core`, Qt Core only) is the headless
+persistence core from `docs/OMARCHY-SETTINGS-INVENTORY.md` §5; it is **not yet
+wired to the shell or to any preference** (that is Module 5 slice 3 / Module 7):
+
+- `settings_roots.{h,cpp}` — `SettingsRoots` (config/data/cache) with
+  `explicitRoots()` for tests/prototype and `rootsFromEnvironment()` for
+  production XDG resolution from a `QProcessEnvironment` value (set-but-relative
+  `XDG_*_HOME` or unusable `$HOME` fails closed; nothing falls through to a real
+  home directory in tests).
+- `flat_json.{h,cpp}` — validating RFC 8259 scanner that keeps each top-level
+  member as decoded key + exact raw bytes, so unknown keys, number lexemes
+  (`1.0`, `1e3`, `quint64`), and nested values round-trip untouched.
+- `settings_store.{h,cpp}` — `SettingsStore`: `load()`, typed `get*(key,
+  default)` with `ReadStatus::{Default,Stored,TypeMismatch}`, `set*/remove`
+  pending ops, `flush()` (bounded `QLockFile` → re-read → merge → `O_EXCL|
+  O_NOFOLLOW` temp → `fsync` → `rename` → directory `fsync`),
+  `migrateToCurrent()` (explicit v0→v1 with a `pre-v1` backup), `update()`
+  (read-modify-write under the lock), corrupt-file backups under
+  `<config>/files/backups/`, read-only behavior for newer schemas / failed
+  backups / unreadable files, and an injectable `FailureHook` for tests.
+- `tests/settings_store_test.cpp` (`settings-store`) — 13 fixture-only groups
+  on `QTemporaryDir` roots and a synthetic environment; see
+  `docs/OMARCHY-SETTINGS-STORE-SLICE.md` §3.
+
 ## Filesystem foundation & shell wiring (Module 4, slices 1–4)
 
 `src/fs/` (`files-fs-foundation`, Qt Core only) and `src/core/fs_entry_model.{h,cpp}`
@@ -230,8 +256,9 @@ ctest --test-dir linux/build --output-on-failure
 ```
 
 `deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
-`fs-operations`, `fs-watcher`, and `fs-mounts` need no display: they use
-`QCoreApplication`, in-memory models, and disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use `QApplication`
+`fs-operations`, `fs-watcher`, `fs-mounts`, and `settings-store` need no
+display: they use `QCoreApplication`, in-memory models, synthetic environments,
+and disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use `QApplication`
 offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run may point at a
 real home directory or real user Trash.
 

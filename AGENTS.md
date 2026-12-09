@@ -20,7 +20,8 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
    - [`docs/OMARCHY-FS-OPERATIONS-SLICE.md`](docs/OMARCHY-FS-OPERATIONS-SLICE.md) — Module 4 slice 2: safe copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment.
    - [`docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`](docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md) — Module 4 slice 3: inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery.
    - [`docs/OMARCHY-FS-WIRING-SLICE.md`](docs/OMARCHY-FS-WIRING-SLICE.md) — Module 4 slice 4: `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` sidebar + sandboxed `renameItem`/`trashItems` wired into `linux/src/main.cpp` replacing `QFileSystemModel`.
-   - [`docs/OMARCHY-SETTINGS-INVENTORY.md`](docs/OMARCHY-SETTINGS-INVENTORY.md) — Module 5 slice 1: source-verified settings catalog and Linux storage/schema/recovery contract; the settings engine and UI are not implemented yet.
+   - [`docs/OMARCHY-SETTINGS-INVENTORY.md`](docs/OMARCHY-SETTINGS-INVENTORY.md) — Module 5 slice 1: source-verified settings catalog and Linux storage/schema/recovery contract.
+   - [`docs/OMARCHY-SETTINGS-STORE-SLICE.md`](docs/OMARCHY-SETTINGS-STORE-SLICE.md) — Module 5 slice 2: `linux/src/settings/` roots, raw-preserving flat JSON, and the locked/atomic/recoverable `SettingsStore` (headless `settings-store` test); preference adapters and settings UI are not implemented yet.
 
 ## Repository-wide rules
 
@@ -76,6 +77,13 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
     `/proc/self/mountinfo` read. Never mount, unmount, or write to a real
     volume.
 
+### Settings store invariants (`linux/src/settings/`)
+- Every `SettingsStore` takes constructor-injected `SettingsRoots`. Tests and the prototype use `explicitRoots()` with `QTemporaryDir` paths; `rootsFromEnvironment()` takes a `QProcessEnvironment` **value** (never an implicit `qgetenv`), fails closed on a set-but-relative `XDG_*_HOME` or an unusable `$HOME`, and never returns partial roots. Never construct a store on the real `$HOME`, `~/.config`, or an XDG directory in tests.
+- The on-disk object is a flat JSON object with the reserved `"$schemaVersion": 1` first. Missing version = legacy v0; a newer version makes the store read-only and is never downgraded; a malformed/negative version is `InvalidSchemaVersion` (backup + diagnostic), never implicit v0. `set*`/`remove` on `$schemaVersion` must keep returning `false`.
+- Preserve raw bytes: untouched members (keys and values) are written back verbatim through `FlatJsonObject`/`JsonToken`; never route stored values through `QJsonDocument` for re-serialization (it loses `quint64` range and number lexemes). A type-mismatched read returns the supplied default with `ReadStatus::TypeMismatch` and leaves the token until that key is explicitly set; integers (including unknown enum values) are returned verbatim, never coerced to zero.
+- Defaults are read-time only: a default read never materializes a key, and `flush()` with nothing pending writes nothing (no eager default dump, no implicit v0→v1 migration — `migrateToCurrent()` is the explicit path and takes a `pre-v1` backup first).
+- Writes are lock → re-read → merge pending ops on top → `O_EXCL|O_NOFOLLOW` `0600` sibling temp → full write → `fsync` → `rename(2)` → directory `fsync`. Any failure before the rename unlinks only the temp file, keeps the pending changes, and returns a structured `SettingsDiagnostic`; never report a failed write as `ok`. Corrupt bytes go to `backups/<name>.corrupt-<UTC>-<pid>.bak` before anything may replace the file; if the backup fails the store stays read-only. Keep the `FailureHook` stages intact so the test can drive every failure branch deterministically.
+
 ### Testing & safety
 - Test **only** against in-memory models, synthetic fixtures, or disposable `QTemporaryDir` fixtures (`/tmp`, `/dev/shm`). Never point tests or prototype runs at a real user/home directory, real `XDG_CONFIG_HOME` / `XDG_DATA_HOME`, or real system Trash.
 - Register every Qt test target with CTest in `linux/CMakeLists.txt` and keep it headless (`QCoreApplication`, or `QT_QPA_PLATFORM=offscreen` for widget tests). Keep `linux/CMakeLists.txt` `add_library`/`add_executable`/`target_link_libraries` declarations straightforward so `linux/tools/icu-recheck.py` resolves and builds every test target without editing that script.
@@ -83,6 +91,6 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 ## Sandbox verification environment
 
 - The base sandbox image has no Qt6, CMake, ICU headers, Hyprland, or Wayland session, and `/tmp` does **not** persist across sessions. Rebuild the `/tmp` toolchain every session (`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment") and re-run all checks rather than citing prior session output.
-- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **9/10 green**: `deterministic-order`, `fs-foundation`, `fs-operations`, `fs-mounts`, `fs-watcher`, `name-order-proxy`, `sort-parity`, `sort-parity-view`, `fs-wiring`).
-- Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **10/10 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
+- Static `-no-icu` Qt 6.5.3 runs all CTest targets except `name-comparison`, which aborts on POSIX case-insensitive collation (expected `-no-icu` limitation, currently **10/11 green**: `deterministic-order`, `fs-foundation`, `fs-operations`, `fs-mounts`, `fs-watcher`, `name-order-proxy`, `sort-parity`, `sort-parity-view`, `fs-wiring`, `settings-store`).
+- Always run `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime to verify all CTest targets with ICU enabled (currently **11/11 green**). New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
 - Desktop/Wayland/Omarchy verification is deferred by user instruction until after the full migration. State unverified items plainly in every slice doc and never present a partial migration as feature-complete.

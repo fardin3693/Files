@@ -172,6 +172,17 @@ succeed. `desktop-trash` uses disposable fixtures only; specification ordering,
 security limits and verification gaps are in
 `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`.
 
+## Module 6, slice 3 — thumbnail capability detection
+
+`src/integrations/thumbnail_capability.{h,cpp}` inspects only an injected
+cache-home root, `thumbnails`, the four standard size buckets, and `fail`.
+It reports caller-supplied service observations and read/search/write access
+separately; it neither lists nor writes caches, decodes images, queries D-Bus,
+nor claims an item is valid. The fallback is icon-only with item status unknown;
+this headless boundary is not wired to the shell. See
+`docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for limits, tests and the
+pre-existing MIME intermediate-symlink containment blocker.
+
 ## Settings archive and import recovery (Module 5, slice 4)
 
 `src/settings/settings_archive.{h,cpp}` implements a bounded ZIP boundary using
@@ -297,18 +308,16 @@ remains unverified.
 
 ## Current verification status
 
-- Build: the prototype and all **15** test executables compiled without
-  project warnings (`-Wall -Wextra -Wpedantic`) against static Qt 6.5.3 during
-  Module 6 slice 2. `desktop-trash` passed ASan + UBSan + LSan; earlier settings
-  and MIME sanitizer results are recorded in their respective slice reports.
-- Latest tests (2026-12-09): the fixture-safe subset passed **10/11** native
-  CTest targets, with only the known static `-no-icu` `name-comparison`
-  failure, and **11/11** ICU-enabled re-check targets (one existing sandbox
-  `chown` skip). Four legacy targets were excluded because they use live mount
-  information, `/dev/shm`, or a fixed non-fixture path. These are **not** full
-  suite results. The earlier full-suite 13/14 native and 14/14 ICU results
-  predate the Trash target. See `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` for
-  exact coverage, commands, and limitations.
+- The project and all **16** test executables compiled with
+  `-Wall -Wextra -Wpedantic` using static Qt 6.5.3. The new
+  `desktop-thumbnail` test passed ASan + UBSan + LSan; Qt was not instrumented.
+  MIME desktop-entry containment has a confirmed intermediate-symlink escape;
+  it is the next slice and must not be relied on by any launcher.
+- Fixture-safe filtered CTest: **11/12** native, the known static no-ICU
+  `name-comparison` failure; **12/12** ICU re-check, one existing `chown` skip.
+  Four unsafe legacy targets were excluded; this is not a full-suite pass.
+  See `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for exact commands and
+  the pre-edit baseline. No real desktop parity is established.
 - Runtime: earlier headless fixture tests exercised the Details view,
   `FsEntryModel`, `NameOrderProxyModel`, live `DirectoryWatcher` batches,
   `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link dimming, read-only
@@ -368,11 +377,11 @@ cmake --build linux/build -j
 ctest --test-dir linux/build --output-on-failure
 ```
 
-`deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
-`fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`,
-`settings-adapters`, and `desktop-mime` need no display: they use
-`QCoreApplication`, in-memory models, synthetic environments/hooks, and
-disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use
+`deterministic-order`, `name-comparison`, `name-order-proxy`, `sort-parity`,
+`fs-foundation`, `fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`,
+`settings-adapters`, `settings-archive`, `desktop-mime`, `desktop-trash`, and
+`desktop-thumbnail` need no display: they use `QCoreApplication`, in-memory
+models, synthetic environments/hooks, and disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use
 `QApplication` offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run
 may point at a real home directory or real user Trash.
 

@@ -97,6 +97,7 @@ files_enable_warnings(files-settings-core)
 add_library(files-desktop-integrations STATIC
     src/integrations/mime_open_with.cpp
     src/integrations/trash_capability.cpp
+    src/integrations/thumbnail_capability.cpp
 )
 target_link_libraries(files-desktop-integrations PUBLIC Qt6::Core)
 target_include_directories(files-desktop-integrations PUBLIC src/integrations)
@@ -116,6 +117,12 @@ files_enable_warnings(files-linux-prototype)
 include(CTest)
 if(BUILD_TESTING)
     # Pure standard-library test: needs no Qt at all.
+    # Read-only, injected thumbnail cache and service observations.
+    add_executable(desktop-thumbnail-test tests/thumbnail_capability_test.cpp)
+    target_link_libraries(desktop-thumbnail-test PRIVATE files-desktop-integrations)
+    files_enable_warnings(desktop-thumbnail-test)
+    add_test(NAME desktop-thumbnail COMMAND desktop-thumbnail-test)
+
     add_executable(deterministic-order-test tests/deterministic_order_test.cpp)
     files_enable_warnings(deterministic-order-test)
     add_test(NAME deterministic-order COMMAND deterministic-order-test)

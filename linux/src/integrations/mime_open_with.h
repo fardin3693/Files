@@ -26,9 +26,14 @@
 //     comparison. Anything else is MimeResolutionKind::InvalidMimeType.
 //   - Desktop file IDs referenced by mimeapps.list are validated against a
 //     strict component grammar ([A-Za-z0-9._-], no '.' or '..', no leading
-//     slash, no backslashes, no control bytes, ".desktop" suffix). A
-//     resolution root can therefore never be escaped lexically; a symlinked
-//     desktop entry must additionally realpath() into the same root.
+//     slash, no backslashes, no control bytes, ".desktop" suffix, bounded
+//     component count and total size). A resolution root can therefore never
+//     be escaped lexically. Every filesystem component of an id is then
+//     opened descriptor-relative (O_PATH|O_DIRECTORY|O_NOFOLLOW for directory
+//     components, O_RDONLY|O_NOFOLLOW for the leaf) so a symlinked component
+//     fails closed instead of escaping the injected root; a final symlink
+//     must additionally realpath() into the same root. See readDesktopEntry()
+//     for the residual TOCTOU window.
 //   - Desktop-entry Exec lines are carried as bounded raw strings purely so a
 //     caller can display or log them. Field codes are never expanded and the
 //     value is never used to spawn a process anywhere in this module.
@@ -52,6 +57,8 @@ namespace files::integrations {
 inline constexpr qint64 kMaxMimeTypeBytes = 255;            // RFC 2045 total cap
 inline constexpr int kMaxDesktopFileIdBytes = 512;          // whole id incl. subdirs
 inline constexpr int kMaxDesktopFileIdComponentBytes = 255; // one path component
+inline constexpr int kMaxDesktopFileIdComponents = 64;      // path components per id
+inline constexpr int kMaxDesktopEntryRootBytes = 4096;      // one injected root path
 inline constexpr qint64 kMaxDesktopEntryBytes = 512 * 1024; // one .desktop file
 inline constexpr qint64 kMaxMimeAppsFileBytes = 4 * 1024 * 1024; // one mimeapps.list
 inline constexpr int kMaxAssociationCandidates = 64;        // ids per association value
@@ -98,9 +105,11 @@ enum class DesktopIdError {
 
 // Validates a desktop-entry reference such as "org.gnome.TextEditor.desktop"
 // or "kde/org.kde.dolphin.desktop". The grammar makes path traversal and
-// absolute paths impossible by construction; roots are additionally
-// containment-checked when an entry is opened (symlink escapes are rejected
-// with realpath()).
+// absolute paths impossible by construction (NULs, empty components,
+// '.'/'..', and more than kMaxDesktopFileIdComponents components are all
+// rejected); roots are additionally containment-checked when an entry is
+// opened (descriptor-relative no-follow walk, plus realpath() for a final
+// symlink).
 DesktopIdError validateDesktopFileId(const QString &desktopFileId,
                                      QString *diagnostic = nullptr);
 
@@ -153,7 +162,8 @@ enum class DesktopEntryReadKind {
     NotFound,  // no injected root holds the referenced id
     Hidden,    // `Hidden=true` — the entry is treated as uninstalled
     Malformed, // unreadable, oversized, missing group/Type/Name, wrong Type
-    EscapedRoot, // resolved outside its root (symlink escape)
+    EscapedRoot, // a path component is a symlink, or the final symlink
+                  // resolves outside its root (containment rejected)
 };
 
 struct DesktopEntryRead {
@@ -165,7 +175,24 @@ struct DesktopEntryRead {
 
 // Resolves `desktopFileId` (already validated or validated here) against the
 // injected desktop-entry roots in order. The first root that holds a valid
-// entry wins. Symlinked entries must realpath() into the same root.
+// entry wins; every root is probed independently, so one bad root never
+// suppresses another.
+//
+// Containment is fail-closed for every component of the id: each directory
+// component is opened relative to the previous descriptor with
+// O_PATH|O_DIRECTORY|O_NOFOLLOW (symlinked components are rejected), the
+// leaf is opened O_RDONLY|O_NOFOLLOW and re-checked with fstat (regular
+// file, size cap, single hard link) before a bounded read. A final symlink
+// must realpath() into the same root, and its target path is then walked
+// descriptor-relative exactly like the id itself. The root path is trusted
+// caller input: it may contain symlinks, and wherever it resolves *is* the
+// boundary. O_PATH is Linux-specific (acceptable for the Omarchy target).
+//
+// Residual TOCTOU (documented, not closed): O_NOFOLLOW prevents symlink
+// swaps at every step, but a privileged process can still replace a
+// directory between the realpath check and the walk, or between
+// classification and open. Consumers must revalidate at use time; this
+// result is detection data, never an authorization token.
 // `sourceAssociationFile` is copied into the info for diagnostics.
 DesktopEntryRead readDesktopEntry(const QString &desktopFileId,
                                   const QStringList &desktopEntryRoots,

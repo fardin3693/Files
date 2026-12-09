@@ -95,11 +95,49 @@ QString unescapeDesktopValue(const QByteArray &raw, QStringList *diagnostics)
     return decoded;
 }
 
-// Reads a file no larger than `capBytes` + 1 under O_NOFOLLOW and re-checks
-// the type/size with fstat, so a regular file that was swapped for something
-// else between lstat and open is rejected.
+// Read results shared by the capped-read helpers below.
 enum class CappedReadResult { Ok, OpenError, NotRegular, TooLarge, IoError };
 
+// Reads an already-open descriptor whose fstat result is `st` (the caller has
+// verified it is a regular file) into `out`, refusing anything larger than
+// capBytes — both the pre-check on st.st_size and the running total, because
+// the file may grow after the check. The descriptor is never closed here; the
+// caller owns it.
+CappedReadResult readOpenedFileCapped(int fd, const struct stat &st, qint64 capBytes,
+                                      QByteArray *out, QString *errorOut)
+{
+    if (st.st_size > capBytes) {
+        if (errorOut) *errorOut = QStringLiteral("exceeds the %1 byte limit").arg(capBytes);
+        return CappedReadResult::TooLarge;
+    }
+
+    QByteArray content;
+    char buffer[8192];
+    qint64 total = 0;
+    for (;;) {
+        ssize_t n = ::read(fd, buffer, sizeof(buffer));
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            if (errorOut) *errorOut = QString::fromLocal8Bit(::strerror(errno));
+            return CappedReadResult::IoError;
+        }
+        if (n == 0)
+            break;
+        total += n;
+        if (total > capBytes) {
+            if (errorOut) *errorOut = QStringLiteral("exceeds the %1 byte limit").arg(capBytes);
+            return CappedReadResult::TooLarge;
+        }
+        content.append(buffer, int(n));
+    }
+    if (out) *out = content;
+    return CappedReadResult::Ok;
+}
+
+// Reads a file no larger than `capBytes` under O_NOFOLLOW and re-checks the
+// type/size with fstat, so a regular file that was swapped for something
+// else between lstat and open is rejected.
 CappedReadResult readFileCapped(const QByteArray &path, qint64 capBytes, QByteArray *out, QString *errorOut)
 {
     int fd = ::open(path.constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
@@ -118,37 +156,10 @@ CappedReadResult readFileCapped(const QByteArray &path, qint64 capBytes, QByteAr
         if (errorOut) *errorOut = QStringLiteral("not a regular file");
         return CappedReadResult::NotRegular;
     }
-    if (st.st_size > capBytes) {
-        ::close(fd);
-        if (errorOut) *errorOut = QStringLiteral("exceeds the %1 byte limit").arg(capBytes);
-        return CappedReadResult::TooLarge;
-    }
 
-    QByteArray content;
-    char buffer[8192];
-    qint64 total = 0;
-    for (;;) {
-        ssize_t n = ::read(fd, buffer, sizeof(buffer));
-        if (n < 0) {
-            if (errno == EINTR)
-                continue;
-            if (errorOut) *errorOut = QString::fromLocal8Bit(::strerror(errno));
-            ::close(fd);
-            return CappedReadResult::IoError;
-        }
-        if (n == 0)
-            break;
-        total += n;
-        if (total > capBytes) {
-            ::close(fd);
-            if (errorOut) *errorOut = QStringLiteral("exceeds the %1 byte limit").arg(capBytes);
-            return CappedReadResult::TooLarge;
-        }
-        content.append(buffer, int(n));
-    }
+    const CappedReadResult result = readOpenedFileCapped(fd, st, capBytes, out, errorOut);
     ::close(fd);
-    if (out) *out = content;
-    return CappedReadResult::Ok;
+    return result;
 }
 
 } // namespace
@@ -223,6 +234,10 @@ DesktopIdError validateDesktopFileId(const QString &desktopFileId, QString *diag
         return fail(DesktopIdError::TooLong, QStringLiteral("desktop file id exceeds %1 bytes").arg(kMaxDesktopFileIdBytes));
 
     const QList<QByteArray> components = bytes.split('/');
+    if (components.size() > kMaxDesktopFileIdComponents)
+        return fail(DesktopIdError::TooLong,
+                    QStringLiteral("desktop file id has more than %1 path components")
+                        .arg(kMaxDesktopFileIdComponents));
     for (const QByteArray &component : components) {
         if (component.isEmpty())
             return fail(DesktopIdError::EmptyComponent, QStringLiteral("empty path component"));
@@ -456,6 +471,161 @@ DesktopEntryFields parseDesktopEntry(const QByteArray &content)
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// Descriptor-relative desktop-entry lookup (Module 6, slice 4 containment)
+//
+// Mechanism: the injected root is opened O_PATH|O_DIRECTORY|O_CLOEXEC (the
+// root path is trusted caller input; wherever it resolves *is* the boundary).
+// Every directory component of the id is opened relative to the previous
+// descriptor with O_PATH|O_DIRECTORY|O_NOFOLLOW and re-checked with fstat,
+// so a symlinked component fails closed instead of escaping the root. The
+// leaf is classified with fstatat(..., AT_SYMLINK_NOFOLLOW), opened
+// O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK, and re-checked with fstat
+// (regular file, size cap, single hard link) before the bounded read. A
+// final symlink must realpath() into the same root; its target path is then
+// walked descriptor-relative exactly like the id itself.
+//
+// Residual TOCTOU (documented, not closed): O_NOFOLLOW blocks symlink swaps
+// at every step, but a privileged process can still replace a directory
+// between the realpath check and the walk, or between classification and
+// open. Consumers must revalidate at use time; this result is detection
+// data, never an authorization token. O_PATH is Linux-specific, which is
+// acceptable for the Omarchy target.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Outcome of probing one injected root for one desktop file id. Every
+// non-Content outcome keeps probing the remaining roots independently.
+enum class ProbeOutcome {
+    NotPresent,   // nothing usable at this id in this root; try the next root
+    Inaccessible, // permissions or I/O prevented the probe; try next root
+    Rejected,     // containment violation; recorded, try the next root
+    Content,      // a validated regular file was read into `content`
+};
+
+struct RootProbe {
+    ProbeOutcome outcome = ProbeOutcome::NotPresent;
+    QByteArray content; // valid when outcome == Content
+    QString path;       // reported path when outcome == Content
+    QString note;       // detail for Rejected / Inaccessible / anomalies
+};
+
+struct WalkStatus {
+    int fd = -1;          // last opened directory descriptor (>= 0 on success)
+    int error = 0;        // errno when fd < 0
+    bool symlink = false; // a component was a symlink (containment violation)
+    QString component;    // failing component (display only)
+};
+
+// Opens components[0, count) beneath baseFd one descriptor at a time with
+// O_PATH|O_DIRECTORY|O_NOFOLLOW, so no component of the walk can be a
+// symlink. Returns the fd of the last opened component — which equals baseFd
+// when count == 0 — or -1 with error/symlink/component filled in. baseFd is
+// never closed here; the caller owns it separately.
+WalkStatus walkDirectoryComponents(int baseFd, const QList<QByteArray> &components, int count)
+{
+    WalkStatus status;
+    int current = baseFd;
+    for (int i = 0; i < count; ++i) {
+        const QByteArray &component = components.at(i);
+        const int nextFd = ::openat(current, component.constData(),
+                                    O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (nextFd < 0) {
+            const int err = errno;
+            status.error = err;
+            status.component = QString::fromLatin1(component);
+            if (err == ENOTDIR) {
+                // Symlink or non-directory in the way. Distinguish with a
+                // no-follow stat so a symlinked component is reported as a
+                // containment violation, not as a merely missing path.
+                struct stat probeStat {};
+                if (::fstatat(current, component.constData(), &probeStat,
+                              AT_SYMLINK_NOFOLLOW) == 0
+                    && S_ISLNK(probeStat.st_mode))
+                    status.symlink = true;
+            }
+            return status;
+        }
+        struct stat st {};
+        if (::fstat(nextFd, &st) != 0) {
+            status.error = errno;
+            status.component = QString::fromLatin1(component);
+            ::close(nextFd);
+            return status;
+        }
+        if (S_ISLNK(st.st_mode)) {
+            // Some kernels hand back an O_PATH descriptor for the symlink
+            // itself even when O_DIRECTORY was requested; fstat sees it.
+            ::close(nextFd);
+            status.error = ELOOP;
+            status.symlink = true;
+            status.component = QString::fromLatin1(component);
+            return status;
+        }
+        if (!S_ISDIR(st.st_mode)) {
+            ::close(nextFd);
+            status.error = ENOTDIR;
+            status.component = QString::fromLatin1(component);
+            return status;
+        }
+        if (current != baseFd)
+            ::close(current);
+        current = nextFd;
+    }
+    status.fd = current;
+    status.error = 0;
+    return status;
+}
+
+enum class LeafOpenError { None, OpenFailed, NotRegular, HardLinked };
+
+struct LeafOpen {
+    int fd = -1;
+    LeafOpenError error = LeafOpenError::None;
+    int errorNumber = 0;
+    struct stat st {};
+};
+
+// Opens `leaf` beneath parentFd without following symlinks and re-checks it
+// with fstat: regular file and a single hard link (fail closed; a hardlinked
+// desktop entry is treated as not installed). The size cap is enforced by
+// the bounded read because a file may grow after this check. On any failure
+// the descriptor is closed and fd stays -1.
+LeafOpen openLeafForReading(int parentFd, const QByteArray &leaf)
+{
+    LeafOpen result;
+    result.fd = ::openat(parentFd, leaf.constData(),
+                         O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (result.fd < 0) {
+        result.error = LeafOpenError::OpenFailed;
+        result.errorNumber = errno;
+        return result;
+    }
+    if (::fstat(result.fd, &result.st) != 0) {
+        result.error = LeafOpenError::OpenFailed;
+        result.errorNumber = errno;
+        ::close(result.fd);
+        result.fd = -1;
+        return result;
+    }
+    if (!S_ISREG(result.st.st_mode)) {
+        ::close(result.fd);
+        result.fd = -1;
+        result.error = LeafOpenError::NotRegular;
+        return result;
+    }
+    if (result.st.st_nlink != 1) {
+        ::close(result.fd);
+        result.fd = -1;
+        result.error = LeafOpenError::HardLinked;
+        return result;
+    }
+    return result;
+}
+
+} // namespace
+
 DesktopEntryRead readDesktopEntry(const QString &desktopFileId,
                                   const QStringList &desktopEntryRoots,
                                   const QString &sourceAssociationFile)
@@ -464,64 +634,222 @@ DesktopEntryRead readDesktopEntry(const QString &desktopFileId,
     if (validateDesktopFileId(desktopFileId, &idDiagnostic) != DesktopIdError::None)
         return {DesktopEntryReadKind::Malformed, {}, QStringLiteral("invalid desktop file id: %1").arg(idDiagnostic)};
 
-    DesktopEntryRead sawEscape;
-    sawEscape.kind = DesktopEntryReadKind::NotFound;
-    bool sawEscapeRoot = false;
+    const QList<QByteArray> components = desktopFileId.toUtf8().split('/');
+
+    QString escapeDiagnostic;
+    bool sawEscape = false;
+    QStringList notes; // per-root anomalies; never suppress another root
+
+    // Records a containment rejection (first one wins for the aggregate
+    // diagnostic) or an anomaly note; a rejection is never demoted to a note.
+    auto recordFailure = [&sawEscape, &escapeDiagnostic, &notes](
+                             ProbeOutcome outcome, const QString &note) {
+        if (outcome == ProbeOutcome::Rejected) {
+            if (!sawEscape && !note.isEmpty()) {
+                sawEscape = true;
+                escapeDiagnostic = note;
+            }
+        } else if (!note.isEmpty()) {
+            notes.append(note);
+        }
+    };
+
+    auto classifyLeafFailure = [](const LeafOpen &leafOpen, const QString &pathForNote) {
+        RootProbe failure;
+        if (leafOpen.error == LeafOpenError::OpenFailed && leafOpen.errorNumber == ELOOP) {
+            failure.outcome = ProbeOutcome::Rejected;
+            failure.note = QStringLiteral("'%1' became a symlink during open (rejected)")
+                               .arg(pathForNote);
+        } else if (leafOpen.error == LeafOpenError::OpenFailed
+                   && (leafOpen.errorNumber == ENOENT || leafOpen.errorNumber == ENOTDIR
+                       || leafOpen.errorNumber == ENAMETOOLONG)) {
+            failure.outcome = ProbeOutcome::NotPresent;
+        } else if (leafOpen.error == LeafOpenError::NotRegular) {
+            failure.outcome = ProbeOutcome::NotPresent;
+            failure.note = QStringLiteral("'%1' is not a regular file").arg(pathForNote);
+        } else if (leafOpen.error == LeafOpenError::HardLinked) {
+            failure.outcome = ProbeOutcome::NotPresent;
+            failure.note = QStringLiteral("'%1' has more than one hard link (rejected)")
+                               .arg(pathForNote);
+        } else {
+            failure.outcome = ProbeOutcome::Inaccessible;
+            failure.note = QStringLiteral("'%1': cannot open (%2)")
+                               .arg(pathForNote,
+                                    QString::fromLocal8Bit(::strerror(leafOpen.errorNumber)));
+        }
+        return failure;
+    };
 
     for (const QString &rootInput : desktopEntryRoots) {
         if (rootInput.isEmpty() || !rootInput.startsWith(QLatin1Char('/')))
+            continue; // relative/empty roots are never resolved (unchanged)
+        if (rootInput.contains(QChar::Null)) {
+            notes.append(QStringLiteral("skipping desktop entry root containing a NUL byte"));
             continue;
+        }
         QString root = rootInput;
         while (root.size() > 1 && root.endsWith(QLatin1Char('/')))
             root.chop(1);
+        if (root.toUtf8().size() > kMaxDesktopEntryRootBytes) {
+            notes.append(QStringLiteral("skipping desktop entry root '%1': exceeds %2 bytes")
+                             .arg(root)
+                             .arg(kMaxDesktopEntryRootBytes));
+            continue;
+        }
         const QString candidate = root + QLatin1Char('/') + desktopFileId;
         const QByteArray candidateBytes = candidate.toUtf8();
 
-        struct stat plainStat {};
-        if (::lstat(candidateBytes.constData(), &plainStat) != 0)
-            // Missing or unreadable candidates are "not in this root"; the
-            // caller reports the aggregate not-found case.
+        // Open the caller-declared root. The root path is trusted input and
+        // may contain symlinks; wherever it resolves *is* the boundary.
+        const int rootFd = ::open(root.toUtf8().constData(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+        if (rootFd < 0) {
+            const int err = errno;
+            if (err != ENOENT && err != ENOTDIR) {
+                // A missing root stays silently "not in this root", as before.
+                notes.append(QStringLiteral("desktop entry root '%1' cannot be opened (%2)")
+                                 .arg(root, QString::fromLocal8Bit(::strerror(err))));
+            }
             continue;
-
-        QByteArray pathToRead = candidateBytes;
-        struct stat st = plainStat;
-
-        if (S_ISLNK(plainStat.st_mode)) {
-            char *resolved = ::realpath(candidateBytes.constData(), nullptr);
-            if (resolved == nullptr)
-                continue; // dangling symlink: not installed
-            char *rootResolved = ::realpath(root.toUtf8().constData(), nullptr);
-            if (rootResolved == nullptr) {
-                ::free(resolved);
-                continue; // root vanished mid-scan; nothing to contain against
-            }
-            const QByteArray filePath = QByteArray(resolved);
-            QByteArray rootPath = QByteArray(rootResolved);
-            rootPath.append('/');
-            const bool inside = filePath.startsWith(rootPath);
-            ::free(resolved);
-            ::free(rootResolved);
-            if (!inside) {
-                sawEscapeRoot = true;
-                sawEscape.diagnostic = QStringLiteral("'%1' resolves outside root '%2' (rejected)")
-                                           .arg(candidate, root);
-                continue;
-            }
-            if (::stat(filePath.constData(), &st) != 0 || !S_ISREG(st.st_mode))
-                continue;
-            pathToRead = filePath;
-        } else if (!S_ISREG(plainStat.st_mode)) {
-            continue; // directories and fifos named like desktop files are not handlers
         }
 
-        if (st.st_size > kMaxDesktopEntryBytes)
-            continue; // oversized: not a desktop entry
+        // --- intermediate components: descriptor-relative, no symlinks ---
+        const WalkStatus walk =
+            walkDirectoryComponents(rootFd, components, components.size() - 1);
+        if (walk.fd < 0) {
+            if (walk.symlink) {
+                recordFailure(ProbeOutcome::Rejected,
+                              QStringLiteral("'%1': path component '%2' is a symlink (rejected)")
+                                  .arg(candidate, walk.component));
+            } else if (walk.error == ENOENT || walk.error == ENOTDIR
+                       || walk.error == ENAMETOOLONG) {
+                // Nothing at this id in this root.
+            } else {
+                recordFailure(
+                    ProbeOutcome::Inaccessible,
+                    QStringLiteral("'%1': cannot open component '%2' (%3)")
+                        .arg(candidate, walk.component,
+                             QString::fromLocal8Bit(::strerror(walk.error))));
+            }
+            ::close(rootFd);
+            continue;
+        }
+        const int parentFd = walk.fd; // equals rootFd for a single-component id
+        auto closeWalk = [&] {
+            if (parentFd != rootFd)
+                ::close(parentFd);
+            ::close(rootFd);
+        };
+
+        // --- classify the leaf without following anything ---
+        const QByteArray &leaf = components.last();
+        struct stat leafStat {};
+        if (::fstatat(parentFd, leaf.constData(), &leafStat, AT_SYMLINK_NOFOLLOW) != 0) {
+            const int err = errno;
+            closeWalk();
+            if (err != ENOENT && err != ENOTDIR && err != ENAMETOOLONG)
+                notes.append(QStringLiteral("'%1': cannot inspect the entry (%2)")
+                                 .arg(candidate, QString::fromLocal8Bit(::strerror(err))));
+            continue;
+        }
 
         QByteArray content;
-        QString readError;
-        if (readFileCapped(pathToRead, kMaxDesktopEntryBytes, &content, &readError) != CappedReadResult::Ok)
-            continue;
+        QString contentPath;
 
+        if (S_ISLNK(leafStat.st_mode)) {
+            // Final symlink: it must resolve into the same root, and the
+            // resolved target path is then walked descriptor-relative like
+            // the id itself — realpath alone is not the containment check.
+            char *resolved = ::realpath(candidateBytes.constData(), nullptr);
+            if (resolved == nullptr) {
+                closeWalk();
+                continue; // dangling or unresolvable: not installed
+            }
+            const QByteArray rootUtf8 = root.toUtf8();
+            char *rootResolved = ::realpath(rootUtf8.constData(), nullptr);
+            if (rootResolved == nullptr) {
+                ::free(resolved);
+                closeWalk();
+                continue; // root vanished mid-scan; nothing to contain against
+            }
+            const QByteArray resolvedPath(resolved);
+            QByteArray rootPath(rootResolved);
+            ::free(resolved);
+            ::free(rootResolved);
+            rootPath.append('/');
+            if (!resolvedPath.startsWith(rootPath)) {
+                closeWalk();
+                recordFailure(ProbeOutcome::Rejected,
+                              QStringLiteral("'%1' resolves outside root '%2' (rejected)")
+                                  .arg(candidate, root));
+                continue;
+            }
+
+            const QList<QByteArray> targetComponents =
+                resolvedPath.mid(rootPath.size()).split('/');
+            const WalkStatus targetWalk =
+                walkDirectoryComponents(rootFd, targetComponents, targetComponents.size() - 1);
+            if (targetWalk.fd < 0) {
+                closeWalk();
+                if (targetWalk.symlink) {
+                    recordFailure(
+                        ProbeOutcome::Rejected,
+                        QStringLiteral("'%1': path component '%2' is a symlink (rejected)")
+                            .arg(candidate, targetWalk.component));
+                } else if (!(targetWalk.error == ENOENT || targetWalk.error == ENOTDIR
+                             || targetWalk.error == ENAMETOOLONG)) {
+                    recordFailure(
+                        ProbeOutcome::Inaccessible,
+                        QStringLiteral("'%1': cannot open component '%2' (%3)")
+                            .arg(candidate, targetWalk.component,
+                                 QString::fromLocal8Bit(::strerror(targetWalk.error))));
+                }
+                continue;
+            }
+            LeafOpen targetLeaf = openLeafForReading(targetWalk.fd, targetComponents.last());
+            if (targetWalk.fd != rootFd)
+                ::close(targetWalk.fd);
+            if (targetLeaf.fd < 0) {
+                const RootProbe failure = classifyLeafFailure(targetLeaf, candidate);
+                closeWalk();
+                recordFailure(failure.outcome, failure.note);
+                continue;
+            }
+            QString readError;
+            const CappedReadResult readResult = readOpenedFileCapped(
+                targetLeaf.fd, targetLeaf.st, kMaxDesktopEntryBytes, &content, &readError);
+            ::close(targetLeaf.fd);
+            closeWalk();
+            if (readResult != CappedReadResult::Ok) {
+                notes.append(QStringLiteral("'%1': cannot read (%2)").arg(candidate, readError));
+                continue;
+            }
+            contentPath = QString::fromUtf8(resolvedPath);
+        } else if (!S_ISREG(leafStat.st_mode)) {
+            // Directories, fifos and devices named like desktop files are
+            // not handlers (unchanged).
+            closeWalk();
+            notes.append(QStringLiteral("'%1' is not a regular file").arg(candidate));
+            continue;
+        } else {
+            LeafOpen leafOpen = openLeafForReading(parentFd, leaf);
+            closeWalk();
+            if (leafOpen.fd < 0) {
+                const RootProbe failure = classifyLeafFailure(leafOpen, candidate);
+                recordFailure(failure.outcome, failure.note);
+                continue;
+            }
+            QString readError;
+            const CappedReadResult readResult = readOpenedFileCapped(
+                leafOpen.fd, leafOpen.st, kMaxDesktopEntryBytes, &content, &readError);
+            ::close(leafOpen.fd);
+            if (readResult != CappedReadResult::Ok) {
+                notes.append(QStringLiteral("'%1': cannot read (%2)").arg(candidate, readError));
+                continue;
+            }
+            contentPath = candidate;
+        }
+
+        // --- parse; the first root that holds an entry decides the kind ---
         const DesktopEntryFields fields = parseDesktopEntry(content);
 
         if (!fields.hasDesktopEntryGroup)
@@ -540,7 +868,7 @@ DesktopEntryRead readDesktopEntry(const QString &desktopFileId,
 
         DesktopEntryInfo info;
         info.desktopFileId = desktopFileId;
-        info.path = QString::fromUtf8(pathToRead);
+        info.path = contentPath;
         info.name = fields.name;
         info.exec = fields.exec;
         info.tryExec = fields.tryExec;
@@ -551,13 +879,15 @@ DesktopEntryRead readDesktopEntry(const QString &desktopFileId,
         QStringList diagnostics;
         for (const QString &note : fields.diagnostics)
             diagnostics.append(QStringLiteral("%1: %2").arg(candidate, note));
+        diagnostics.append(notes);
         return {DesktopEntryReadKind::Found, info, QString(), diagnostics};
     }
 
-    if (sawEscapeRoot)
-        return {DesktopEntryReadKind::EscapedRoot, {}, sawEscape.diagnostic};
+    if (sawEscape)
+        return {DesktopEntryReadKind::EscapedRoot, {}, escapeDiagnostic, notes};
     return {DesktopEntryReadKind::NotFound, {},
-            QStringLiteral("desktop entry '%1' not found in the injected roots").arg(desktopFileId)};
+            QStringLiteral("desktop entry '%1' not found in the injected roots").arg(desktopFileId),
+            notes};
 }
 
 // ---------------------------------------------------------------------------

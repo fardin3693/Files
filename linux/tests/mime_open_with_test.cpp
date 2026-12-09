@@ -1,10 +1,13 @@
 // Copyright (c) Files Community. Licensed under the MIT License.
 //
-// Focused headless tests for Module 6, slice 1 — MIME/open-with capability
-// detection: MIME type validation, desktop file id validation, tool probing
-// (xdg-mime / gio) against injected search paths, desktop entry reading, and
-// default-handler resolution from synthetic mimeapps.list + desktop-entry
-// roots (docs/OMARCHY-MIME-OPEN-WITH-SLICE.md).
+// Focused headless tests for Module 6, slices 1 and 4 — MIME/open-with
+// capability detection plus desktop-entry root containment: MIME type
+// validation, desktop file id validation, tool probing (xdg-mime / gio)
+// against injected search paths, desktop entry reading, default-handler
+// resolution from synthetic mimeapps.list + desktop-entry roots
+// (docs/OMARCHY-MIME-OPEN-WITH-SLICE.md), and the descriptor-relative
+// no-follow containment walk for every component of a desktop file id
+// (docs/OMARCHY-MIME-CONTAINMENT-SLICE.md).
 //
 // Fixture policy: every fixture lives in a disposable QTemporaryDir created
 // and removed per test. No test consults $HOME, XDG_* directories, the host's
@@ -735,6 +738,266 @@ void testResultContract()
     checkEqual(resolved.associationFilesRead, 1, QStringLiteral("one list read"));
 }
 
+// ---------------------------------------------------------------------------
+// Group 7 — desktop-entry root containment (Module 6, slice 4)
+//
+// Fixture-only: a disposable QTemporaryDir holds the injected roots, an
+// outside directory, and every symlink/fifo/hardlink used below. These cases
+// pin the descriptor-relative no-follow walk: intermediate components (the
+// confirmed escape), final symlinks, dangling links, grammar rejections,
+// non-regular and oversize leaves, unreadable directories (skip printed when
+// privileges bypass mode bits), independent multi-root probing, and
+// read-only fixture metadata.
+// ---------------------------------------------------------------------------
+
+void testRootContainment()
+{
+    QTemporaryDir base;
+    check(base.isValid(), QStringLiteral("containment fixture valid"));
+    const QString apps = base.path() + QStringLiteral("/apps");
+    const QString apps2 = base.path() + QStringLiteral("/apps2");
+    const QString outside = base.path() + QStringLiteral("/outside");
+    check(QDir().mkpath(apps) && QDir().mkpath(apps2) && QDir().mkpath(outside),
+          QStringLiteral("containment roots created"));
+
+    check(writeFile(outside, QStringLiteral("evil.desktop"), kEditorDesktop, 0644),
+          QStringLiteral("outside entry written"));
+    check(writeFile(outside, QStringLiteral("nested/deep.desktop"), kEditorDesktop, 0644),
+          QStringLiteral("outside nested entry written"));
+    // The valid counterpart of the hostile id, in the second root.
+    check(writeFile(apps2, QStringLiteral("sub/evil.desktop"), kEditorDesktop, 0644),
+          QStringLiteral("second-root entry written"));
+
+    // Snapshot fixture metadata: reads below must not modify anything.
+    struct stat beforeStat {};
+    const QByteArray outsideEntry = QFile::encodeName(outside + QStringLiteral("/evil.desktop"));
+    check(::stat(outsideEntry.constData(), &beforeStat) == 0,
+          QStringLiteral("outside entry stat before reads"));
+
+    // 7a. THE Step-0 reproduction: `apps/sub -> outside`, id
+    // "sub/evil.desktop". The final component is a regular file outside the
+    // root; only the intermediate component is a symlink. Must not be Found.
+    const QByteArray subLink = QFile::encodeName(apps + QStringLiteral("/sub"));
+    if (::symlink(outside.toUtf8().constData(), subLink.constData()) == 0) {
+        const DesktopEntryRead repro =
+            readDesktopEntry(QStringLiteral("sub/evil.desktop"), {apps});
+        check(repro.kind != DesktopEntryReadKind::Found,
+              QStringLiteral("intermediate symlink escape no longer returns Found"));
+        checkEqual(repro.kind, DesktopEntryReadKind::EscapedRoot,
+                   QStringLiteral("single intermediate symlink rejected as containment violation"));
+        check(repro.diagnostic.contains(QStringLiteral("symlink")),
+              QStringLiteral("diagnostic names the symlinked component"));
+
+        // 7b. nested: the escape still fails two levels down.
+        const DesktopEntryRead nested =
+            readDesktopEntry(QStringLiteral("sub/nested/deep.desktop"), {apps});
+        check(nested.kind != DesktopEntryReadKind::Found,
+              QStringLiteral("nested intermediate symlink escape no longer returns Found"));
+        checkEqual(nested.kind, DesktopEntryReadKind::EscapedRoot,
+                   QStringLiteral("nested intermediate symlink rejected"));
+
+        // 7c. multiple roots: hostile first, valid second — one bad root
+        // must not suppress the other (independent probing, first-wins).
+        const DesktopEntryRead multi =
+            readDesktopEntry(QStringLiteral("sub/evil.desktop"), {apps, apps2});
+        checkEqual(multi.kind, DesktopEntryReadKind::Found,
+                   QStringLiteral("second root resolves when the first is hostile"));
+        checkEqual(multi.info.path, apps2 + QStringLiteral("/sub/evil.desktop"),
+                   QStringLiteral("resolved path comes from the valid root"));
+        checkEqual(multi.info.name, QStringLiteral("Text Editor"),
+                   QStringLiteral("valid entry parsed from the second root"));
+    } else {
+        skip(QStringLiteral("symlink() unavailable; intermediate symlink cases not exercised"));
+    }
+
+    // 7d. an intermediate symlink that points INSIDE the root is rejected
+    // too: every component must be a real directory (documented strictness,
+    // not a containment hole — the target is reachable by its real path).
+    check(writeFile(apps, QStringLiteral("real/inner.desktop"), kEditorDesktop, 0644),
+          QStringLiteral("inner entry written"));
+    const QByteArray linkDir = QFile::encodeName(apps + QStringLiteral("/linkdir"));
+    if (::symlink(QFile::encodeName(apps + QStringLiteral("/real")).constData(),
+                  linkDir.constData()) == 0) {
+        const DesktopEntryRead inRootLink =
+            readDesktopEntry(QStringLiteral("linkdir/inner.desktop"), {apps});
+        checkEqual(inRootLink.kind, DesktopEntryReadKind::EscapedRoot,
+                   QStringLiteral("in-root intermediate symlink rejected (components must be real)"));
+        check(inRootLink.diagnostic.contains(QStringLiteral("symlink")),
+              QStringLiteral("diagnostic names the symlinked component"));
+    } else {
+        skip(QStringLiteral("symlink() unavailable; in-root intermediate case not exercised"));
+    }
+
+    // 7e. final symlink escaping the root keeps the slice-1 diagnostic.
+    const QByteArray escapeLink = QFile::encodeName(apps + QStringLiteral("/escape.desktop"));
+    if (::symlink(outsideEntry.constData(), escapeLink.constData()) == 0) {
+        const DesktopEntryRead escape =
+            readDesktopEntry(QStringLiteral("escape.desktop"), {apps});
+        checkEqual(escape.kind, DesktopEntryReadKind::EscapedRoot,
+                   QStringLiteral("final escaping symlink rejected"));
+        check(escape.diagnostic.contains(QStringLiteral("outside root")),
+              QStringLiteral("diagnostic records the outside-root rejection"));
+    } else {
+        skip(QStringLiteral("symlink() unavailable; final escaping symlink case not exercised"));
+    }
+
+    // 7f. final symlink that stays inside the root still resolves (the
+    // resolved target path is walked descriptor-relative).
+    const QByteArray aliasLink = QFile::encodeName(apps + QStringLiteral("/alias.desktop"));
+    if (::symlink(QFile::encodeName(apps + QStringLiteral("/real/inner.desktop")).constData(),
+                  aliasLink.constData()) == 0) {
+        const DesktopEntryRead alias =
+            readDesktopEntry(QStringLiteral("alias.desktop"), {apps});
+        checkEqual(alias.kind, DesktopEntryReadKind::Found,
+                   QStringLiteral("in-root final symlink still resolves"));
+        checkEqual(alias.info.path, apps + QStringLiteral("/real/inner.desktop"),
+                   QStringLiteral("in-root symlink reports the resolved target path"));
+    } else {
+        skip(QStringLiteral("symlink() unavailable; in-root final symlink case not exercised"));
+    }
+
+    // 7g. dangling symlinks: a dangling final symlink is "not installed";
+    // a dangling intermediate component is still a symlink (rejected).
+    const QByteArray danglingLink = QFile::encodeName(apps + QStringLiteral("/dangling.desktop"));
+    const QByteArray danglingTarget =
+        QFile::encodeName(base.path() + QStringLiteral("/nowhere"));
+    if (::symlink(danglingTarget.constData(), danglingLink.constData()) == 0) {
+        const DesktopEntryRead dangling =
+            readDesktopEntry(QStringLiteral("dangling.desktop"), {apps});
+        checkEqual(dangling.kind, DesktopEntryReadKind::NotFound,
+                   QStringLiteral("dangling final symlink is not found"));
+    } else {
+        skip(QStringLiteral("symlink() unavailable; dangling final symlink case not exercised"));
+    }
+    const QByteArray ghostLink = QFile::encodeName(apps + QStringLiteral("/ghost"));
+    if (::symlink(danglingTarget.constData(), ghostLink.constData()) == 0) {
+        const DesktopEntryRead ghost =
+            readDesktopEntry(QStringLiteral("ghost/evil.desktop"), {apps});
+        check(ghost.kind != DesktopEntryReadKind::Found,
+              QStringLiteral("dangling intermediate symlink never resolves"));
+        checkEqual(ghost.kind, DesktopEntryReadKind::EscapedRoot,
+                   QStringLiteral("dangling intermediate symlink is still a symlink (rejected)"));
+    } else {
+        skip(QStringLiteral("symlink() unavailable; dangling intermediate case not exercised"));
+    }
+
+    // 7h. grammar rejections happen before any filesystem access.
+    checkEqual(int(readDesktopEntry(QStringLiteral("/tmp/evil.desktop"), {apps}).kind),
+               int(DesktopEntryReadKind::Malformed),
+               QStringLiteral("absolute id rejected"));
+    checkEqual(int(readDesktopEntry(QString(), {apps}).kind),
+               int(DesktopEntryReadKind::Malformed),
+               QStringLiteral("empty id rejected"));
+    checkEqual(int(readDesktopEntry(QStringLiteral("a//b.desktop"), {apps}).kind),
+               int(DesktopEntryReadKind::Malformed),
+               QStringLiteral("empty-component id rejected"));
+    checkEqual(int(readDesktopEntry(QStringLiteral("../evil.desktop"), {apps}).kind),
+               int(DesktopEntryReadKind::Malformed),
+               QStringLiteral("traversal id rejected"));
+    const QString nulId = QString::fromLatin1("ev\0il.desktop", 13);
+    checkEqual(int(readDesktopEntry(nulId, {apps}).kind),
+               int(DesktopEntryReadKind::Malformed),
+               QStringLiteral("NUL byte in id rejected"));
+    QStringList tooMany;
+    for (int i = 0; i < 64; ++i)
+        tooMany.append(QStringLiteral("d"));
+    tooMany.append(QStringLiteral("x.desktop"));
+    checkEqual(int(readDesktopEntry(tooMany.join(QLatin1Char('/')), {apps}).kind),
+               int(DesktopEntryReadKind::Malformed),
+               QStringLiteral("id with more than 64 components rejected"));
+    checkEqual(int(validateDesktopFileId(tooMany.join(QLatin1Char('/')))),
+               int(DesktopIdError::TooLong),
+               QStringLiteral("component-count cap reported as TooLong"));
+
+    // 7i. non-regular leaves are never handlers.
+    const QByteArray fifoPath = QFile::encodeName(apps + QStringLiteral("/fifo.desktop"));
+    if (::mkfifo(fifoPath.constData(), 0644) == 0) {
+        const DesktopEntryRead fifo = readDesktopEntry(QStringLiteral("fifo.desktop"), {apps});
+        checkEqual(fifo.kind, DesktopEntryReadKind::NotFound,
+                   QStringLiteral("fifo leaf is not a desktop entry"));
+        check(fifo.diagnostics.join(QLatin1Char('\n')).contains(QStringLiteral("not a regular file")),
+              QStringLiteral("diagnostic records the non-regular leaf"));
+    } else {
+        skip(QStringLiteral("mkfifo() unavailable; fifo leaf case not exercised"));
+    }
+    check(QDir().mkpath(apps + QStringLiteral("/dir.desktop")),
+          QStringLiteral("dir.desktop directory created"));
+    const DesktopEntryRead dirLeaf = readDesktopEntry(QStringLiteral("dir.desktop"), {apps});
+    checkEqual(dirLeaf.kind, DesktopEntryReadKind::NotFound,
+               QStringLiteral("directory leaf is not a desktop entry"));
+
+    // 7j. oversize leaf is rejected with a size-limit diagnostic.
+    check(writeFile(apps, QStringLiteral("big.desktop"), QByteArray(600 * 1024, 'x'), 0644),
+          QStringLiteral("oversize entry written"));
+    const DesktopEntryRead oversize = readDesktopEntry(QStringLiteral("big.desktop"), {apps});
+    checkEqual(oversize.kind, DesktopEntryReadKind::NotFound,
+               QStringLiteral("oversize entry rejected"));
+    check(oversize.diagnostics.join(QLatin1Char('\n')).contains(QStringLiteral("byte limit")),
+          QStringLiteral("diagnostic records the size limit"));
+
+    // 7k. a hardlinked leaf fails closed (single-link rule).
+    check(writeFile(apps, QStringLiteral("hard.desktop"), kEditorDesktop, 0644),
+          QStringLiteral("hardlink source written"));
+    const QByteArray hardSource = QFile::encodeName(apps + QStringLiteral("/hard.desktop"));
+    const QByteArray hardOther = QFile::encodeName(apps + QStringLiteral("/hard-other.desktop"));
+    if (::link(hardSource.constData(), hardOther.constData()) == 0) {
+        const DesktopEntryRead hard = readDesktopEntry(QStringLiteral("hard.desktop"), {apps});
+        checkEqual(hard.kind, DesktopEntryReadKind::NotFound,
+                   QStringLiteral("hardlinked leaf rejected"));
+        check(hard.diagnostics.join(QLatin1Char('\n')).contains(QStringLiteral("hard link")),
+              QStringLiteral("diagnostic records the hardlink rejection"));
+        ::unlink(hardOther.constData());
+    } else {
+        skip(QStringLiteral("link() unavailable; hardlink case not exercised"));
+    }
+
+    // 7l. unreadable directory: mode-based denial, skipped when privileges
+    // bypass the mode bits (never claimed untested).
+    check(writeFile(apps2, QStringLiteral("locked/evil.desktop"), kEditorDesktop, 0644),
+          QStringLiteral("locked entry written"));
+    const QByteArray lockedDir = QFile::encodeName(apps2 + QStringLiteral("/locked"));
+    if (::chmod(lockedDir.constData(), 0000) != 0) {
+        skip(QStringLiteral("chmod() unavailable; unreadable directory case not exercised"));
+    } else if (::geteuid() == 0) {
+        skip(QStringLiteral("euid 0 bypasses mode bits; unreadable directory denial not exercised"));
+        ::chmod(lockedDir.constData(), 0755);
+    } else {
+        const DesktopEntryRead locked =
+            readDesktopEntry(QStringLiteral("locked/evil.desktop"), {apps2});
+        checkEqual(locked.kind, DesktopEntryReadKind::NotFound,
+                   QStringLiteral("unreadable directory does not resolve"));
+        check(locked.diagnostics.join(QLatin1Char('\n')).contains(QStringLiteral("Permission denied")),
+              QStringLiteral("diagnostic records the permission denial"));
+        ::chmod(lockedDir.constData(), 0755);
+    }
+
+    // 7m. a NUL-containing root is skipped; the next root still resolves.
+    const QString nulRoot = apps + QChar(0) + QStringLiteral("/x");
+    const DesktopEntryRead nulRootRead =
+        readDesktopEntry(QStringLiteral("sub/evil.desktop"), {nulRoot, apps2});
+    checkEqual(nulRootRead.kind, DesktopEntryReadKind::Found,
+               QStringLiteral("NUL root skipped, second root used"));
+    check(nulRootRead.diagnostics.join(QLatin1Char('\n')).contains(QStringLiteral("NUL")),
+          QStringLiteral("diagnostic records the skipped NUL root"));
+
+    // 7n. root spelling variants still resolve (trailing slash normalized).
+    const DesktopEntryRead trailing =
+        readDesktopEntry(QStringLiteral("real/inner.desktop"), {apps + QStringLiteral("/")});
+    checkEqual(trailing.kind, DesktopEntryReadKind::Found,
+               QStringLiteral("trailing-slash root still resolves"));
+
+    // 7o. fixture metadata is unchanged by every read above.
+    struct stat afterStat {};
+    check(::stat(outsideEntry.constData(), &afterStat) == 0,
+          QStringLiteral("outside entry stat after reads"));
+    check(beforeStat.st_dev == afterStat.st_dev && beforeStat.st_ino == afterStat.st_ino
+              && beforeStat.st_mode == afterStat.st_mode
+              && beforeStat.st_size == afterStat.st_size
+              && beforeStat.st_mtime == afterStat.st_mtime
+              && beforeStat.st_ctime == afterStat.st_ctime,
+          QStringLiteral("fixture file metadata (dev/ino/mode/size/mtime/ctime) unchanged"));
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -753,6 +1016,8 @@ int main(int argc, char *argv[])
     out() << "group 5 (default-handler resolution) done\n";
     testResultContract();
     out() << "group 6 (result contract) done\n";
+    testRootContainment();
+    out() << "group 7 (desktop-entry root containment) done\n";
 
     out() << "\nmime-open-with: " << (g_failures == 0 ? "PASS" : "FAIL")
           << " (" << g_failures << " failures, " << g_skips << " skips)\n";

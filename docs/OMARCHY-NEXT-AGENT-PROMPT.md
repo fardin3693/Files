@@ -28,11 +28,12 @@ reason in the slice doc, but complete exactly one service.)
 - Do not add UI, shell wiring, handler launching, portal calls, Trash writes,
   package installation, or Module 7/8 behavior. This slice only detects and
   reports freedesktop Trash capabilities and failure modes.
-- Tests may use only synthetic data, injected environment/executable roots,
+- Tests may use only synthetic data, injected environment/data roots,
   in-memory models, and disposable `QTemporaryDir` fixtures. Never inspect or
-  modify real `$HOME`, XDG settings, user `mimeapps.list`, desktop entries,
-  user files, mounts, Trash, or a live desktop session. Do not execute Omarchy,
-  Hyprland, or Wayland.
+  modify real `$HOME`, `XDG_DATA_HOME`, or `XDG_CONFIG_HOME`; never create,
+  move, purge, or restore items in a real Trash; never touch real mounts,
+  user files, or a live desktop session. Do not execute Omarchy, Hyprland,
+  or Wayland.
 - Preserve existing behavior unless source evidence requires a documented
   difference. Do not claim desktop parity from headless tests.
 
@@ -118,19 +119,21 @@ works on any real system.
 - Modules 1–2 are complete. Module 3 still has Group-by presentation and
   Type-column ordering open. Module 4 slices 1–4 are complete.
 - Module 5 slices 1–4 have implementation reports. The slice-4 Release build
-  passed; native CTest was 12/13 due only to the documented static no-ICU
-  collation limitation, ICU CTest was 13/13, and the three settings targets
-  passed ASan + UBSan + LSan. Archive recovery remains a headless API and is not
-  called from `linux/src/main.cpp`; a future shell/settings-consumption slice
-  must recover before reading affected stores. Selected theme-asset installation
-  and import/export UI remain unimplemented.
+  passed; the four sanitized targets (settings-store, settings-adapters,
+  settings-archive, desktop-mime) all pass ASan + UBSan + LSan. Archive
+  recovery remains a headless API and is not called from
+  `linux/src/main.cpp`; a future shell/settings-consumption slice must recover
+  before reading affected stores. Selected theme-asset installation and
+  import/export UI remain unimplemented.
 - Module 6 slice 1 (headless MIME/open-with capability detection) is
   implemented and verified in `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`: injected
   `xdg-mime`/`gio` probing (never invoked), RFC 2045 MIME validation, strict
   desktop-id grammar with realpath containment, synthetic `mimeapps.list`
   resolution with `[Added]` fallback and `[Removed]` filtering, structured
   results, no handler launching, no install, no shell wiring. No Omarchy,
-  Hyprland, or Wayland runtime verification is claimed.
+  Hyprland, or Wayland runtime verification is claimed. At the time this
+  handoff was written, PR #16 carrying that slice was still open; do not
+  re-implement it.
 - Module 7 remains a prototype shell. No Omarchy, Hyprland, or Wayland runtime
   verification is claimed.
 

@@ -28,10 +28,12 @@ Work one bounded slice at a time within the modules below. Dependencies and acce
 8. **Hardening and release.** Validate keyboard and accessibility behavior, localization, resizing/scaling, performance, data safety, packaging, clean installation, launch/update/uninstall behavior, and required permissions on Omarchy.
 
 **Current continuation point (2026-12-09):** Module 6 slice 1 (headless
-MIME/open-with capability detection) is implemented in
-`docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`. Archive recovery remains a headless API
-and is not wired into the prototype shell; selected theme-asset installation is
-not implemented. Do not skip ahead to settings or Module 7 UI work.
+MIME/open-with capability detection) is implemented and verified in
+`docs/OMARCHY-MIME-OPEN-WITH-SLICE.md` (PR #16, open for review on the
+`arena/3e92bc44-files` branch, not yet merged). Archive recovery remains a
+headless API and is not wired into the prototype shell; selected theme-asset
+installation is not implemented. Do not skip ahead to settings or Module 7 UI
+work.
 
 ## Current stage
 
@@ -58,7 +60,7 @@ Completed bounded slices and their verification/step-0 review records:
 - **Module 5, slice 4 (migration/archive hardening):** `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` (libarchive-based bounded ZIP reader/writer; v1 SHA-256 manifest and strict Windows legacy allowlist; raw-preserving settings/tag/layout mappings; pinned folders and explicitly selected theme export; Config backups + durable transactions journal + deterministic SettingsStore merge/roll-forward recovery; headless fixture tests. Theme asset installation and shell startup recovery remain open.)
 - **Module 6, slice 1 (MIME/open-with capability detection):** `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md` (headless `files-desktop-integrations`: injected-path `xdg-mime`/`gio` probing without invoking them; RFC 2045-validated MIME types; strict desktop-id grammar with `realpath` containment for symlinked entries; synthetic `mimeapps.list`/desktop-entry resolution — Default Applications with `[Added Associations]` fallback filtered by `[Removed Associations]`; structured results distinguishing invalid type, no configuration, unknown type, missing handler, and resolved handler; no handler is launched, nothing is installed, no real `$HOME`/XDG/PATH/host configuration is consulted; headless `desktop-mime` CTest target.)
 
-**Next bounded task:** Module 6, slice 2 — scope a subsequent Module 6 detect/fallback contract (Trash spec, portals, or thumbnails — pick one in the slice prompt, keeping the injected-roots pattern and the no-launch/no-install boundary). Module 6 slice 1 (MIME/open-with capability detection) is implemented in `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`. Module 5 retains its headless archive/import/export and recovery boundary in `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md`. Startup recovery is not yet called by the prototype shell, and selected-theme-asset installation is not implemented; settings UI remains Module 7 work. The `SortOptions` input boundary is already unblocked; actual group-by presentation remains later core/presentation work. Keep Module 6 separate and leave `src/` untouched.
+**Next bounded task:** Module 6, slice 2 — Trash spec capability detection (freedesktop Trash; detection/reporting only; no moving, deleting, or purging files; no UI). The copy-ready prompt is in `docs/OMARCHY-NEXT-AGENT-PROMPT.md`. Module 6 slice 1 (MIME/open-with capability detection) is implemented in `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`. Module 5 retains its headless archive/import/export and recovery boundary in `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md`. Startup recovery is not yet called by the prototype shell, and selected-theme-asset installation is not implemented; settings UI remains Module 7 work. The `SortOptions` input boundary is already unblocked; actual group-by presentation remains later core/presentation work. Keep Module 6 separate and leave `src/` untouched.
 
 ## Remaining work (estimate)
 

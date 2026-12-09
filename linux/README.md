@@ -172,6 +172,44 @@ succeed. `desktop-trash` uses disposable fixtures only; specification ordering,
 security limits and verification gaps are in
 `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`.
 
+## Module 6, slice 3 — thumbnail capability detection
+
+`src/integrations/thumbnail_capability.{h,cpp}` inspects only a
+caller-injected thumbnail cache root (never `$XDG_CACHE_HOME`, `$HOME`, or
+`QStandardPaths`) and reports an explicit tri-state thumbnailer-service
+observation as *supplied*, never verified. It never decodes a PNG, never
+generates or writes a thumbnail, never launches a thumbnailer, and never
+connects to D-Bus.
+
+- `normal`/`large`/`x-large`/`xx-large` plus the separate `fail` directory are
+  reported as structured `ThumbnailLocation`s (existence, type, read/search/
+  write capability, advisory 0700/0600 ownership notes, bounded entry counts).
+  The freedesktop Thumbnail Managing Standard §4/§6 ordering and the `fail/`
+  semantics (§8) are mapped in `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md`.
+- `availability` distinguishes `NotInitialized` (cache absent yet — normal, not
+  a failure) from `ReadAvailable` (searchable but unwritable — may still hold
+  usable thumbnails), `ReadWriteAvailable`, `Unavailable` (structurally broken),
+  and `Unknown` (invalid injection / unopenable / unsearchable root). No write
+  probe is ever performed.
+- Candidate names must be 32 lowercase hex digits plus the de-facto
+  `-<64-bit>` suffix and `.png`, as a bare file name. A candidate is only ever
+  reported as "validity unknown": PNG decoding and `Thumb::URI`/`Thumb::MTime`
+  validation are future work. `fail/` records are evidence of failure, never
+  thumbnails.
+- `fallbackFor()` yields `CachedCandidate`/`IconOnly`/`Unknown` as **data** for
+  a future view; `imageContentDecoded`/`metadataVerified` are always false.
+  Nothing is wired into the shell.
+- Symlinks are refused at every level; paths are walked descriptor-relative
+  with `openat(O_NOFOLLOW)`; diagnostics and listings are bounded; a
+  test-only failure seam makes denial/I/O branches deterministic without a
+  write probe.
+- `tests/thumbnail_capability_test.cpp` (`desktop-thumbnail`) — nine headless
+  groups on disposable `QTemporaryDir` fixtures (236 checks), including a
+  before/after tree fingerprint proving the detector does not write.
+
+See `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for the specification mapping,
+reference audit, security/TOCTOU limits, and verification gaps.
+
 ## Settings archive and import recovery (Module 5, slice 4)
 
 `src/settings/settings_archive.{h,cpp}` implements a bounded ZIP boundary using
@@ -297,18 +335,18 @@ remains unverified.
 
 ## Current verification status
 
-- Build: the prototype and all **15** test executables compiled without
+- Build: the prototype and all **16** test executables compiled without
   project warnings (`-Wall -Wextra -Wpedantic`) against static Qt 6.5.3 during
-  Module 6 slice 2. `desktop-trash` passed ASan + UBSan + LSan; earlier settings
-  and MIME sanitizer results are recorded in their respective slice reports.
-- Latest tests (2026-12-09): the fixture-safe subset passed **10/11** native
+  Module 6 slice 3. `desktop-thumbnail` passed ASan + UBSan + LSan; earlier
+  settings, MIME, and Trash sanitizer results are in their slice reports.
+- Latest tests (2026-12-09): the fixture-safe subset passed **11/12** native
   CTest targets, with only the known static `-no-icu` `name-comparison`
-  failure, and **11/11** ICU-enabled re-check targets (one existing sandbox
+  failure, and **12/12** ICU-enabled re-check targets (one existing sandbox
   `chown` skip). Four legacy targets were excluded because they use live mount
   information, `/dev/shm`, or a fixed non-fixture path. These are **not** full
-  suite results. The earlier full-suite 13/14 native and 14/14 ICU results
-  predate the Trash target. See `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` for
-  exact coverage, commands, and limitations.
+  suite results. The earlier full-suite results predate the Trash and
+  thumbnail targets. See `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for exact
+  coverage, commands, and limitations.
 - Runtime: earlier headless fixture tests exercised the Details view,
   `FsEntryModel`, `NameOrderProxyModel`, live `DirectoryWatcher` batches,
   `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link dimming, read-only
@@ -350,6 +388,12 @@ See `docs/OMARCHY-NAME-SORT-SLICE.md` for the name slice's acceptance checklist
 and `docs/OMARCHY-SORT-PARITY-SLICE.md` for the sort-parity slice's recorded
 decisions, B1–B10 results, verification matrix, and what remains unverified.
 
+**Module 6 gaps:** MIME/open-with, Trash, and thumbnail capability detection
+exist as headless boundaries only and are not wired to the shell. PNG decoding,
+`Thumb::URI`/`Thumb::MTime` validation, cache lookup, thumbnail generation,
+thumbnailer-service calls, portals, previews, and archives remain
+unimplemented. See `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md`.
+
 **Remaining gaps:** Group-by section rendering and Type-column ordering
 (locale-dependent labels, not the reference's `ItemType` semantics) remain
 unimplemented. `SortOptionsSnapshot` now carries sort/group/visibility values;
@@ -370,11 +414,12 @@ ctest --test-dir linux/build --output-on-failure
 
 `deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
 `fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`,
-`settings-adapters`, and `desktop-mime` need no display: they use
-`QCoreApplication`, in-memory models, synthetic environments/hooks, and
-disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use
-`QApplication` offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run
-may point at a real home directory or real user Trash.
+`settings-adapters`, `desktop-mime`, `desktop-trash`, and `desktop-thumbnail`
+need no display: they use `QCoreApplication`, in-memory models, synthetic
+environments/hooks, and disposable `QTemporaryDir` fixtures.
+`sort-parity-view` and `fs-wiring` use `QApplication` offscreen
+(`QT_QPA_PLATFORM=offscreen`). No test or manual run may point at a real home
+directory, real user Trash, or a real thumbnail cache.
 
 For the ICU-enabled re-check (a `-no-icu` Qt cannot do case-insensitive
 collation), use the checked-in helper rather than rebuilding the procedure by

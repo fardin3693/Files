@@ -61,6 +61,20 @@ target_link_libraries(files-shell-model PUBLIC Qt6::Widgets files-name-sort-core
 target_include_directories(files-shell-model PUBLIC src/core src/fs)
 files_enable_warnings(files-shell-model)
 
+# Module 5, slice 2 settings core: injectable XDG roots, a raw-preserving flat
+# JSON object document, and the locked/atomic/recoverable SettingsStore.
+# Qt Core only (QLockFile, QDateTime, QJsonDocument for nested convenience
+# access) plus POSIX open/fsync/rename, so the tests run headless. Headers are
+# included as "settings/<name>.h" from the src/ root.
+add_library(files-settings-core STATIC
+    src/settings/settings_roots.cpp
+    src/settings/flat_json.cpp
+    src/settings/settings_store.cpp
+)
+target_link_libraries(files-settings-core PUBLIC Qt6::Core)
+target_include_directories(files-settings-core PUBLIC src)
+files_enable_warnings(files-settings-core)
+
 add_executable(files-linux-prototype
     src/main.cpp
 )
@@ -167,6 +181,17 @@ if(BUILD_TESTING)
     files_enable_warnings(fs-wiring-test)
     add_test(NAME fs-wiring COMMAND fs-wiring-test)
     set_tests_properties(fs-wiring PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # Module 5, slice 2: settings roots, flat JSON tokens, and SettingsStore.
+    # Headless QCoreApplication; every root is a disposable QTemporaryDir and
+    # the XDG resolution tests use a synthetic QProcessEnvironment, so no real
+    # $HOME / XDG directory is read or written. Failure branches are driven by
+    # the store's injectable FailureHook rather than by damaging real paths.
+    add_executable(settings-store-test tests/settings_store_test.cpp)
+    target_link_libraries(settings-store-test PRIVATE files-settings-core)
+    target_include_directories(settings-store-test PRIVATE tests)
+    files_enable_warnings(settings-store-test)
+    add_test(NAME settings-store COMMAND settings-store-test)
 
     # A statically built Qt resolves platform plugins at build time; link the
     # offscreen plugin explicitly when the Qt we found is static (recipe in

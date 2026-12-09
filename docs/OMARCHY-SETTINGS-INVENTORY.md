@@ -941,6 +941,12 @@ into Module 6 desktop services or Module 7 settings pages.
 
 ## 9. Next task — Module 5, slice 2
 
+> **Status update (2026-12-09):** slice 2 is implemented and verified in
+> `docs/OMARCHY-SETTINGS-STORE-SLICE.md` (`linux/src/settings/`). The next
+> task is slice 3 (§6, "preference adapters"); see
+> `docs/OMARCHY-NEXT-AGENT-PROMPT.md`. The text below is kept as the original
+> slice-2 brief.
+
 Implement the Qt Core settings store from §5 and §6 in `linux/`, using
 constructor-injected disposable roots, the existing C++ warning policy, and
 headless CTest coverage. Do not implement Settings UI, Module 6 integrations,

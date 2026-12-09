@@ -35,9 +35,9 @@ The first task is the baseline inventory. Do not skip directly to app-shell impl
 |---|---|---|
 | 1. Baseline inventory | Done (documentation only) | `docs/OMARCHY-BASELINE-INVENTORY.md` |
 | 2. Architecture decision | Done — **C++17 + Qt6 Widgets, Omarchy only** | `docs/OMARCHY-ARCHITECTURE-DECISION.md` |
-| 3. Core behavior | In progress — name ordering **and** non-name sort parity (Size/Date keys, name tie-break, classification) done; Type column, `SortOptions`, and grouping remain as documented gaps, blocked on Modules 5/6 | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md` |
+| 3. Core behavior | In progress — name/Size/Date ordering and classification are done; Module 5 slice 3 now supplies the typed `SortOptions` snapshot, proxy inputs for sort direction and folder/file priority, and hidden-item filtering. Group-by rendering and Type-column parity remain (Type depends on Module 6 MIME/archive classification) | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` |
 | 4. Filesystem foundation | Done (slices 1–4) — Linux path semantics, entry metadata, enumeration with structured errors, safe file operations (copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment), inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery, and `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` wired into `linux/src/main.cpp` replacing `QFileSystemModel` (udisks2 hotplug/mount/eject remain Module 6) | `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`, `docs/OMARCHY-FS-WIRING-SLICE.md` |
-| 5. Settings and persistence | In progress — slice 1 inventory/schema contract and slice 2 Qt Core settings store (`files-settings-core`: injected XDG roots, raw-preserving flat JSON with `$schemaVersion`, typed defaults, `QLockFile` + temp/`fsync`/`rename`/dir-`fsync`, corrupt-file backup/recovery, v0→v1 migration) complete; preference adapters and UI not started | `docs/OMARCHY-SETTINGS-INVENTORY.md`, `docs/OMARCHY-SETTINGS-STORE-SLICE.md` |
+| 5. Settings and persistence | In progress — slices 1–3 complete: source-verified inventory/schema contract; Qt Core `SettingsStore`; and typed layout/tag/favorite/action adapters plus `SortOptions`/hidden-item boundaries. Slice 4 remains for safe Windows JSON/ZIP migration, archive import/export, and multi-file transaction/recovery. No Settings UI or shell wiring has been added. | `docs/OMARCHY-SETTINGS-INVENTORY.md`, `docs/OMARCHY-SETTINGS-STORE-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` |
 | 6. Desktop integrations | Not started | — |
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, now backed by `src/fs/` + `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` inside a disposable `QTemporaryDir` sandbox) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
@@ -49,18 +49,17 @@ Completed bounded slices and their verification/step-0 review records:
 - **Module 4, slice 3 (Watching and mounts/volumes):** `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md` (inotify directory watching with net-effect coalescing, cookie-paired renames, `IN_Q_OVERFLOW`/`WatchInvalidated` → `rescanRequired`, clean teardown; `/proc/self/mountinfo` parsing + `DriveType`-mapped classification + explicit pseudo-filesystem filter + per-mount `statvfs` capacity).
 - **Module 4, slice 4 (Shell wiring):** `docs/OMARCHY-FS-WIRING-SLICE.md` (`FsEntryModel` + unmodified `NameOrderProxyModel` + live `DirectoryWatcher` delta/reconcile updates + read-only `Drives` sidebar + sandboxed `renameItem`/`trashItems` replacing `QFileSystemModel` in `linux/src/main.cpp`, plus Step 0 fixes for `QSocketNotifier` coalescing window, `maxEventsPerBatch` tail re-arming, same-window staging/chained/reborn rename coalescing, and `unescapeMountInfoField` octal/UTF-8 decoding).
 - **Module 5, slice 1 (Settings inventory/schema contract):** `docs/OMARCHY-SETTINGS-INVENTORY.md` (source-verified catalog of 180 typed keys; enum domains and consumers; Windows Registry/ADS/LocalSettings/archive state; Linux applicability; XDG layout, atomic writes, schema, recovery and import/export contract; Step 0 audit of Module 4 slice 4 passed with no defect requiring code changes).
-- **Module 5, slice 2 (Qt Core settings store):** `docs/OMARCHY-SETTINGS-STORE-SLICE.md` (`linux/src/settings/`: `SettingsRoots` with fail-closed XDG resolution, `FlatJsonObject`/`JsonToken` raw-preserving JSON, `SettingsStore` with typed defaults, mismatch preservation, opaque enum integers, bounded `QLockFile` merge-under-lock, `O_EXCL|O_NOFOLLOW` temp + `fsync` + `rename` + directory `fsync`, timestamped corrupt/`pre-v1` backups, read-only on newer schema or failed backup, injectable failure stages; headless `settings-store` CTest target; Step 0 re-verified the 180-key inventory with no defect requiring code changes).
+- **Module 5, slice 2 (Qt Core settings store):** `docs/OMARCHY-SETTINGS-STORE-SLICE.md` (`linux/src/settings/`: `SettingsRoots` with fail-closed XDG resolution, `FlatJsonObject`/`JsonToken` raw-preserving JSON, `SettingsStore` with typed defaults, mismatch preservation, opaque enum integers, bounded `QLockFile` merge-under-lock, `O_EXCL|O_NOFOLLOW` temp + `fsync` + `rename` + directory `fsync`, timestamped corrupt/`pre-v1` backups, read-only on newer schema or failed backup, injectable failure stages; headless `settings-store` CTest target; Step 0 re-verified the 180-key inventory).
+- **Module 5, slice 3 (preference adapters):** `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` (`layout_preferences.json` path + verified device/inode lookup, unknown-preserving column migration, `filetags.json` definitions, descriptor-based `user.files.tags` xattrs with XDG data fallback, ordered/missing-path-safe favorites, action/toolbar/context-menu adapters, `SortOptionsSnapshot`, and hidden-item roles/filtering; 7 fixture-only test groups. Step 0 audit hardened non-following store reads/replacements and rejects non-regular settings paths).
 
-**Next bounded task: Module 5, slice 3 — preference adapters**
-(`docs/OMARCHY-SETTINGS-INVENTORY.md` §6 and
-`docs/OMARCHY-NEXT-AGENT-PROMPT.md`): on top of `SettingsStore`, implement the
-per-folder `layout_preferences.json` store and its migration rules, file-tag
-definitions (`filetags.json`) plus the xattr/fallback association store,
-ordered favorites (`pinned_folders.json`), action keybinding/toolbar adapters,
-and a typed `SortOptions` snapshot + hidden-item policy boundary for
-`FsEntryModel` / `NameOrderProxyModel`. Fixture-only tests, no Settings UI, no
-Module 6 services, no `src/` edits. Archive import/export and legacy one-click
-translation remain slice 4.
+**Next bounded task: Module 5, slice 4 — migration/archive hardening**
+(`docs/OMARCHY-SETTINGS-INVENTORY.md` §5.5–§6 and
+`docs/OMARCHY-NEXT-AGENT-PROMPT.md`): build the safe Windows JSON/ZIP reader,
+legacy one-click and layout/tag import adapters, archive manifest/path validation,
+and staged multi-file transaction/recovery. This remains necessary to complete
+Module 5; the `SortOptions` input boundary is already unblocked, while actual
+group-by presentation remains a later core/presentation task. No import/export
+UI, Module 6 services, or `src/` edits.
 
 ## Remaining work (estimate)
 
@@ -75,9 +74,9 @@ the work ahead is much larger than the work done.
 
 | Module | Slices left (est.) | What is left | Notes |
 |---|---|---|---|
-| 3. Core behavior | 2–3 | Type column ordering; `SortOptions`/grouping toggles once settings exist; grouping helper (`GroupingHelper`) for the Group-by modes | Blocked on Modules 5/6 respectively, not on effort |
+| 3. Core behavior | 1–2 | Group-by presentation/helper and Type-column ordering | The basic `SortOptions` snapshot, sort-key selection, folder/file priority flags, and hidden-item filter boundary are in slice 3; Type ordering still depends on Module 6 |
 | 4. Filesystem foundation | 0 | Complete (slices 1–4 done and wired into the prototype shell) | udisks2-style hotplug/mount/eject and background off-UI-thread enumeration belong to Modules 6/8 |
-| 5. Settings and persistence | 1–2 | Per-folder layout, tags/favorites/keybinding adapters + `SortOptions` boundary; safe migration, archive import/export and recovery | Slices 1–2 (inventory, Qt Core store) are complete; gates Type/SortOptions and most of Module 7 |
+| 5. Settings and persistence | 1 | Windows JSON/ZIP migration, safe archive parser, staged multi-file import/recovery, export rules | Slices 1–3 (inventory, Qt Core store, adapters) are complete; archive/import hardening remains before Module 5 is complete |
 | 6. Desktop integrations | 6–8 | Trash spec, MIME/open-with, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | Each service needs its own detect/fallback contract (§5 of the architecture doc) |
 | 7. Presentation modules | 12–18 | Shell chrome (toolbar, breadcrumbs, command palette), 4 layouts (Details/Grid/Cards/Column), dual-pane, sidebar sections, panes (info/preview/shelf), home widgets (5), 12 settings pages, 11 properties pages, 16 dialogs, 174 actions + keybindings, theming, localization (49 locales), accessibility | The largest module by far; every slice needs the Windows parity gate |
 | 8. Hardening and release | 4–6 | Keyboard/AT-SPI audit, scaling/localization pass, performance at 10k+ items, packaging, install/update/uninstall, clean-room Omarchy test | Cannot start meaningfully before 5–7 |
@@ -87,16 +86,16 @@ the work ahead is much larger than the work done.
 
 | | Slices |
 |---|---|
-| **Completed** | **10** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 2) |
-| **Remaining** | **~25–37** |
-| — engineering | ~16–23 |
-| — verification / hardening | ~10–15 |
-| **Total scope** | **~35–47** |
+| **Completed** | **11** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 3) |
+| **Remaining** | **~24–35** |
+| — engineering | ~15–22 |
+| — verification / hardening | ~9–13 |
+| **Total scope** | **~35–46** |
 
-By module, the remaining slices are Module 3: 2–3, Module 4: 0, Module 5:
-1–2, Module 6: 6–8, Module 7: 12–18, Module 8: 4–6.
+By module, the remaining slices are Module 3: 1–2, Module 4: 0, Module 5:
+1, Module 6: 6–8, Module 7: 12–18, Module 8: 4–6.
 
-**Roughly 21–29% of the slice work is done, but only a small fraction of the
+**Roughly 24–31% of the slice work is done, but only a small fraction of the
 *line* work:** the reference is ~149k lines of C# and 138 XAML files, and the
 prototype is ~9.5k lines of C++ src plus ~7.3k lines of tests. The foundation
 layers are the cheap, highly testable third of the migration; the presentation

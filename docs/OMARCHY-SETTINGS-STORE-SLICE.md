@@ -2,8 +2,11 @@
 
 Status: **implemented and verified headlessly in the sandbox** (static
 `-no-icu` Qt 6.5.3, ICU-enabled Qt 6.5.3 runtime, ASan+UBSan+LSan). No
-Settings UI, no preference wiring, no `src/` change, no Omarchy/Hyprland/Wayland
-execution (deferred by the user's standing instruction).
+Settings UI, no preference wiring in the prototype shell, no `src/` change, no
+Omarchy/Hyprland/Wayland execution (deferred by the user's standing
+instruction). Module 5 slice 3 re-audited this store and added no-follow path
+and non-regular-file protections; see the audit addendum in
+`docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` for current verification.
 Date: 2026-12-09. Active migration target: C++17 + Qt 6 Widgets, Omarchy only.
 
 This slice implements the reusable, headless persistence core specified in
@@ -69,7 +72,9 @@ yet, so nothing in the shell can touch a real XDG directory.
 | Inventory contract | Implementation |
 |---|---|
 | §5.1 injected roots; production XDG resolution; set-but-relative XDG is an error; never fall through to a real home in tests | `SettingsRoots { configRoot, dataRoot, cacheRoot }` + `appConfigDir()/appDataDir()/appCacheDir()/backupsDir()/transactionsDir()`. `explicitRoots()` rejects empty/relative paths (`RootsErrorKind::EmptyRoot`). `rootsFromEnvironment(QProcessEnvironment)` takes the environment **by value** (never reads `qgetenv` implicitly): absolute `XDG_*_HOME` wins, empty counts as unset, a relative value is `RelativeXdgPath`, and an unset/relative `$HOME` needed for a fallback is `HomeUnavailable`. No partial roots are returned on failure. A store on invalid roots is read-only and never touches the disk. |
-| §5.1 `0700` dirs / `0600` files, no symlink following in store-controlled paths | `makeDirectoryTree()` uses `mkdir(2)` with `0700` per component (umask applies); temp files and backups are created with `O_WRONLY\|O_CREAT\|O_EXCL\|O_NOFOLLOW\|O_CLOEXEC, 0600`. Existing directories are accepted whatever their mode (a user-made `~/.config/files` symlink is allowed; the store never *creates* through a symlinked file). |
+| §5.1 `0700` dirs / `0600` files, no symlink following in store-controlled paths | `makeDirectoryTreeNoFollow()` walks each component with descriptor-relative `openat(..., O_NOFOLLOW)` and creates missing directories with `mkdirat(..., 0700)` (umask applies). Existing ordinary directories are accepted whatever their mode; a symlink in the XDG root, app-directory path, or settings leaf is rejected. Temp files/backups use `O_EXCL\|O_NOFOLLOW\|O_CLOEXEC, 0600`; final replacement is `renameat()` relative to the already-open settings directory. |
+| Regular settings leaves only | `readDisk()` opens with `O_NOFOLLOW|O_NONBLOCK`, then `fstat()` requires `S_ISREG`. `O_NONBLOCK` prevents a FIFO placed at a store path from blocking startup; directories, devices, pipes, and sockets are refused as `ReadFailed` / read-only. |
+| Config and Data roots | `SettingsStoreArea::{Config,Data}` chooses `<configRoot>/files/` or `<dataRoot>/files/` for the store, lock, and sibling temp. Both use the same lock/merge/fsync/rename logic; backups (including Data-area corrupt/pre-v1 stores) remain under the Config `files/backups/` directory. |
 | §5.2 flat object, `"$schemaVersion": 1` reserved, not a service property | `FlatJsonObject` is an ordered flat object; `SettingsStore::merge()` always places `$schemaVersion` first; `set*`/`remove` on that key return `false`; `keys()` hides it. |
 | §5.2 missing version = legacy v0; idempotent explicit migration; unknown members unchanged | Missing member → `diskSchemaVersion() == 0`. Plain `flush()` with no pending change is a no-op on a v0 file (no implicit migration). `migrateToCurrent()` or the first real change writes v1 after a `pre-v1` backup of the exact legacy bytes; a second call is a no-op and creates no second backup. Every untouched member is written back with its source bytes (`JsonMember::rawKey` + `JsonToken::raw`), including nested whitespace, `1.0` vs `1`, `1e3`, and 64-bit unsigned integers. |
 | §5.2 newer version → refuse writes, never downgrade; malformed/negative version → recoverable schema error, not v0 | `$schemaVersion > 1` → `LoadState::ReadOnlyNewer`, reads allowed, `flush()`/`migrateToCurrent()` return `SettingsErrorKind::ReadOnly`, bytes untouched. A non-integer or negative version → `InvalidSchemaVersion` (backup + diagnostic), sibling members are kept in memory, `diskSchemaVersion() == -1`, and the next explicit change rewrites the version. |
@@ -112,8 +117,11 @@ yet, so nothing in the shell can touch a real XDG directory.
 
 Every root is a `QTemporaryDir`; XDG tests use a synthetic
 `QProcessEnvironment` built from scratch. No test reads or writes `$HOME`,
-`~/.config`, `~/.local/share`, a real `XDG_*` directory, or Trash. Thirteen
-groups:
+`~/.config`, `~/.local/share`, a real `XDG_*` directory, or Trash. At the
+original slice-2 verification there were thirteen groups; Module 5 slice 3's
+Step 0 audit added no-follow Config/Data paths and non-regular-file refusal,
+bringing the current test to fourteen groups (see the addendum in
+`docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`). The slice-2 group list was:
 
 | Group | Covers |
 |---|---|
@@ -197,9 +205,10 @@ LD_LIBRARY_PATH=$W:/tmp/icurun/stubs ASAN_OPTIONS=detect_leaks=1 \
 - Nested arrays/objects decoded via `QJsonArray`/`QJsonObject` lose
   integer precision above 2^53 **in the decoded view only**; the raw token on
   disk is unaffected.
-- `filetags.json`, `layout_preferences.json`, `window_state.json`,
-  `pinned_folders.json`, xattr tag association, keybinding/toolbar adapters,
-  the ZIP import/export transaction journal in `transactions/`, legacy
-  one-click translation, and every settings page remain unimplemented
-  (slices 3–4 and Module 7). The store is not yet wired to any consumer, so
-  no preference affects `FsEntryModel`/`NameOrderProxyModel` yet.
+- **At this slice-2 checkpoint**, `filetags.json`, `layout_preferences.json`,
+  `pinned_folders.json`, xattr tag association, keybinding/toolbar adapters, and
+  `SortOptionsSnapshot` were not yet implemented. Module 5 slice 3 now provides
+  those headless adapters (see `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`); they
+  remain unwired to the prototype shell and Settings UI. `window_state.json`,
+  the ZIP import/export transaction journal in `transactions/`, legacy one-click
+  translation, and all settings pages remain future work (slice 4 / Module 7).

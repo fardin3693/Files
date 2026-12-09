@@ -1,14 +1,17 @@
 # Module 5, slice 1 — Settings and persistence inventory / Linux contract
 
-Status: **source-inspected; specification only**. No C# reference (`src/`), Linux
-C++, tests, or runtime settings were changed. Omarchy/Hyprland/Wayland behavior
+Status: **source-inspected contract; implementation progress through Module 5,
+slice 3**. This inventory is the Module 5 slice 1 specification; the Qt Core
+store and preference adapters are now implemented in
+`docs/OMARCHY-SETTINGS-STORE-SLICE.md` and
+`docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`. Omarchy/Hyprland/Wayland behavior
 remains unverified and is deferred by the user's standing instruction.
-Date: 2026-12-08. Active migration target: C++17 + Qt 6 Widgets, Omarchy only.
+Date: 2026-12-08 (implementation status refreshed 2026-12-09). Active migration
+target: C++17 + Qt 6 Widgets, Omarchy only.
 
-This document is the source-verified contract for Module 5. It records the
-Windows behavior as it exists today, distinguishes that behavior from the
-proposed Linux mapping, and hands implementation to Module 5, slice 2. It is
-not evidence that a Linux settings engine or UI exists.
+This document records the source-verified Windows behavior and the Linux
+storage/schema contract; it distinguishes observed reference behavior from the
+proposed Linux mapping. It is not evidence of Settings UI or shell wiring.
 
 ---
 
@@ -717,8 +720,10 @@ semantics and Module 6/7 acceptance tests.
 
 ## 5. Linux storage, atomicity, schema, recovery, and archive contract
 
-This is the proposed implementation contract. It has **not** been implemented
-or tested against real user directories.
+This was the proposed implementation contract when the inventory was written.
+It is now implemented through Module 5 slices 2–3 in the linked slice reports,
+but has **not** been tested against real user directories or an Omarchy session.
+Slice 4 archive import/export and transaction recovery remain outstanding.
 
 ### 5.1 Injectable roots and exact layout
 
@@ -875,11 +880,15 @@ guessed. The archive contains settings/metadata, not file bytes or NTFS streams.
 
 ## 6. Slice plan after this inventory
 
+**Current status (2026-12-09):** slices 2 and 3 are complete; slice 4 is the
+next bounded task. See the linked reports for implementation and verification
+rather than treating the original plan below as evidence of current code.
+
 | Slice | Bounded implementation | Exit criteria |
 |---|---|---|
-| **2 — Qt Core settings store** | Add injected XDG/root paths; flat typed JSON object with version metadata and unknown-value preservation; defaults for the common property types; per-store locking; temp + `fsync` + `rename` + directory `fsync`; corrupt-file backups/diagnostics; schema-v0 handling; headless tests using only `QTemporaryDir`. No Settings UI. | Unit tests cover absent/default reads, bool/int/uint/double/string/list/object/null, unknown key/value round-trip, typed mismatch preservation, concurrent/failed writes, atomic replacement, corrupt backup/read-only behavior, root override, and v0→v1 idempotence. Existing 9/10 and ICU 10/10 baseline remains. |
+| **2 — Qt Core settings store** | Add injected XDG/root paths; flat typed JSON object with version metadata and unknown-value preservation; defaults for the common property types; per-store locking; temp + `fsync` + descriptor-relative rename + directory `fsync`; corrupt-file backups/diagnostics; schema-v0 handling; headless tests using only `QTemporaryDir`. No Settings UI. | Unit tests cover absent/default reads, bool/int/uint/double/string/list/object/null, unknown key/value round-trip, typed mismatch preservation, concurrent/failed writes, atomic replacement, corrupt backup/read-only behavior, root override, and v0→v1 idempotence. At the original slice-2 checkpoint, the baseline was 9/10 native and 10/10 ICU; see the slice reports for current results. |
 | **3 — preference adapters** | Implement per-folder layout store and migration rules, file-tag definitions + xattr/fallback association store, ordered favorites, and action keybinding/toolbar adapters. Add a typed `SortOptions` snapshot and hidden-item policy boundary for `FsEntryModel` / `NameOrderProxyModel`, without adding Settings UI. | Fixture-only tests for path/identity fallback and rename, unknown preference preservation, tag definition/association round-trip, xattr unavailable fallback, hidden-dot/explicit-marker distinction, keybinding sentinels, column/order migration, and defaults. |
-| **4 — migration/archive hardening (if needed after slice 3)** | Windows JSON/ZIP reader, legacy one-click/layout/tag import adapters, manifest and safe archive parser, staged multi-file transaction/recovery, export rules and asset references. Keep any cross-platform user-visible import/export UI in Module 7. | Representative Windows fixtures (synthetic, checked into tests) migrate without losing unknown data; corrupt/partial imports restore from backups; malicious archive paths are rejected. |
+| **4 — migration/archive hardening (next; required for Module 5 completion)** | Windows JSON/ZIP reader, legacy one-click/layout/tag import adapters, manifest and safe archive parser, staged multi-file transaction/recovery, export rules and asset references. Keep any cross-platform user-visible import/export UI in Module 7. | Representative Windows fixtures (synthetic, checked into tests) migrate without losing unknown data; corrupt/partial imports restore from backups; malicious archive paths are rejected. |
 
 Slice boundaries may be refined only with a written reason and without expanding
 into Module 6 desktop services or Module 7 settings pages.
@@ -888,17 +897,21 @@ into Module 6 desktop services or Module 7 settings pages.
 
 ## 7. Verification and limitations
 
-- Step 0 baseline is recorded in §0: Release build has zero compiler warnings;
-  static `-no-icu` CTest is the expected 9/10; `icu-recheck.py` is 10/10.
-- No Linux settings code exists yet, so there are no settings-engine tests or
-  ASan/UBSan results to report. No real `$HOME`, `XDG_CONFIG_HOME`, or
-  `XDG_DATA_HOME` path was read or modified.
-- The Windows reference sources and interfaces are the behavioral specification;
-  all observations above are scoped to the inspected code and not claims about
-  runtime behavior on Omarchy.
-- No Wayland/Hyprland/Omarchy execution, XDG desktop integration, xattr support
-  on every target filesystem, optional cloud/network provider, or settings UI
-  was verified. Module 6/7 parity remains pending.
+- The inventory-creation baseline is historical and remains in §0. Current
+  slice-3 verification is recorded in `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`:
+  Release build has zero project compiler warnings; static `-no-icu` CTest is
+  11/12 (only locale-dependent `name-comparison` aborts); ICU re-check is
+  12/12; settings store/adapters pass ASan+UBSan+LSan.
+- Linux settings code now exists in `linux/src/settings/`; tests use only
+  injected roots, synthetic environments/hooks, and disposable fixtures. No
+  real `$HOME`, `XDG_CONFIG_HOME`, or `XDG_DATA_HOME` path was read or modified.
+- The Windows reference sources and interfaces remain the behavioral
+  specification; observations above are scoped to the inspected code and are
+  not claims about runtime behavior on Omarchy.
+- No Wayland/Hyprland/Omarchy execution, settings UI/shell wiring, real target
+  filesystem xattr behavior, optional cloud/network provider, or archive
+  import/export transaction was verified. Module 5 slice 4 and Modules 6/7
+  remain pending.
 
 ---
 
@@ -939,17 +952,18 @@ into Module 6 desktop services or Module 7 settings pages.
 
 ---
 
-## 9. Next task — Module 5, slice 2
+## 9. Next task — Module 5, slice 4
 
-> **Status update (2026-12-09):** slice 2 is implemented and verified in
-> `docs/OMARCHY-SETTINGS-STORE-SLICE.md` (`linux/src/settings/`). The next
-> task is slice 3 (§6, "preference adapters"); see
-> `docs/OMARCHY-NEXT-AGENT-PROMPT.md`. The text below is kept as the original
-> slice-2 brief.
+> **Status update (2026-12-09):** slices 2 and 3 are implemented and verified
+> in `docs/OMARCHY-SETTINGS-STORE-SLICE.md` and
+> `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`. The next task is slice 4
+> (migration/archive hardening; §5.5–§6); see
+> `docs/OMARCHY-NEXT-AGENT-PROMPT.md` for the executable handoff.
 
-Implement the Qt Core settings store from §5 and §6 in `linux/`, using
-constructor-injected disposable roots, the existing C++ warning policy, and
-headless CTest coverage. Do not implement Settings UI, Module 6 integrations,
-or modify `src/`. Rebuild the prescribed toolchain, complete the Step 0 review
-for this slice, and update `docs/OMARCHY-NEXT-AGENT-PROMPT.md` before handing
-off again.
+Implement the safe Windows JSON/ZIP reader, legacy one-click/layout/tag import
+adapters, archive manifest/path validation, and staged multi-file transaction
+recovery described in §5.5 and §6. Do not add Settings UI, Module 6
+integrations, or modify `src/`. Use synthetic checked-in fixtures and
+constructor-injected disposable roots; rebuild and re-run the prescribed
+verification environment, complete the Step 0 review, and update the handoff
+before finishing.

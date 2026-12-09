@@ -753,6 +753,103 @@ void testInjectedBackupFailures()
     }
 }
 
+void testNoSymlinkStorePathsAndDataArea()
+{
+    // A symlinked store leaf must not be read through or overwrite its target.
+    {
+        Fixture fx;
+        fx.writeStore("{\"Target\": 1}", QStringLiteral("target.json"));
+        const QString path = fx.storePath();
+        check(::symlink(QFile::encodeName(fx.storePath(QStringLiteral("target.json"))).constData(),
+                        QFile::encodeName(path).constData()) == 0,
+              QStringLiteral("fixture creates settings-file symlink"));
+        SettingsStore store(fx.roots, QStringLiteral("user_settings.json"));
+        const SettingsDiagnostic loaded = store.load();
+        check(loaded.kind == SettingsErrorKind::ReadFailed && store.isReadOnly(),
+              QStringLiteral("settings file symlink is refused without following it"));
+        store.setInt(QStringLiteral("Target"), 2);
+        check(!store.flush().ok, QStringLiteral("symlink-backed store cannot be written"));
+        checkEqualBytes(fx.readStore(QStringLiteral("target.json")), "{\"Target\": 1}",
+                        QStringLiteral("symlink target bytes remain unchanged"));
+    }
+
+    // A FIFO is not a settings file. The nonblocking open must reject it
+    // immediately instead of hanging while waiting for a writer.
+    {
+        Fixture fx;
+        check(QDir().mkpath(fx.roots.appConfigDir()),
+              QStringLiteral("FIFO fixture creates the settings directory"));
+        check(::mkfifo(QFile::encodeName(fx.storePath()).constData(), 0600) == 0,
+              QStringLiteral("fixture creates a FIFO at the settings path"));
+        SettingsStore store(fx.roots, QStringLiteral("user_settings.json"));
+        check(store.load().kind == SettingsErrorKind::ReadFailed && store.isReadOnly(),
+              QStringLiteral("non-regular settings paths are refused without blocking"));
+    }
+
+    // A symlinked app directory is refused as well, even though the target
+    // contains a valid store file and is writable.
+    {
+        Fixture fx;
+        QTemporaryDir target;
+        check(target.isValid(), QStringLiteral("symlink target fixture exists"));
+        QDir().mkpath(target.path() + QStringLiteral("/files"));
+        QFile targetFile(target.path() + QStringLiteral("/files/user_settings.json"));
+        check(targetFile.open(QIODevice::WriteOnly), QStringLiteral("symlink target store opens"));
+        targetFile.write("{\"Target\": 1}");
+        targetFile.close();
+        check(::symlink(QFile::encodeName(target.path() + QStringLiteral("/files")).constData(),
+                        QFile::encodeName(fx.roots.appConfigDir()).constData()) == 0,
+              QStringLiteral("fixture creates app-directory symlink"));
+        SettingsStore store(fx.roots, QStringLiteral("user_settings.json"));
+        check(store.load().kind == SettingsErrorKind::ReadFailed && store.isReadOnly(),
+              QStringLiteral("symlinked app directory is refused"));
+        checkEqualBytes([&]() {
+            QFile file(target.path() + QStringLiteral("/files/user_settings.json"));
+            if (!file.open(QIODevice::ReadOnly)) return QByteArray();
+            return file.readAll();
+        }(), "{\"Target\": 1}", QStringLiteral("app-directory symlink target remains unchanged"));
+    }
+
+    // Data-side adapters use the same SettingsStore implementation and keep
+    // their native XDG_DATA_HOME location.
+    {
+        Fixture fx;
+        SettingsStore store(fx.roots, QStringLiteral("file_tags.json"), SettingsStoreArea::Data);
+        checkEqualStr(store.path(), fx.roots.appDataDir() + QStringLiteral("/file_tags.json"),
+                      QStringLiteral("data-area path is under appDataDir"));
+        check(store.loadState() == LoadState::NotLoaded, QStringLiteral("data store is lazy before load"));
+        store.load();
+        store.setString(QStringLiteral("probe"), QStringLiteral("ok"));
+        const FlushResult flushed = store.flush();
+        check(flushed.ok && QFileInfo::exists(store.path()), QStringLiteral("data-area write uses SettingsStore"));
+    }
+
+    // The Data-area directory walk has the same no-follow rule as Config.
+    {
+        Fixture fx;
+        QTemporaryDir target;
+        check(target.isValid(), QStringLiteral("data symlink target fixture exists"));
+        QDir().mkpath(target.path() + QStringLiteral("/files"));
+        const QString targetStorePath = target.path() + QStringLiteral("/files/file_tags.json");
+        QFile targetStore(targetStorePath);
+        check(targetStore.open(QIODevice::WriteOnly), QStringLiteral("data symlink target store opens"));
+        targetStore.write("{\"Target\": 1}");
+        targetStore.close();
+        check(::symlink(QFile::encodeName(target.path() + QStringLiteral("/files")).constData(),
+                        QFile::encodeName(fx.roots.appDataDir()).constData()) == 0,
+              QStringLiteral("fixture creates data-area app-directory symlink"));
+        SettingsStore store(fx.roots, QStringLiteral("file_tags.json"), SettingsStoreArea::Data);
+        check(store.load().kind == SettingsErrorKind::ReadFailed && store.isReadOnly(),
+              QStringLiteral("symlinked data app directory is refused"));
+        QFile verify(targetStorePath);
+        check(verify.open(QIODevice::ReadOnly), QStringLiteral("data symlink target can be checked"));
+        const QByteArray targetBytes = verify.readAll();
+        verify.close();
+        checkEqualBytes(targetBytes, "{\"Target\": 1}",
+                        QStringLiteral("data app-directory symlink target remains unchanged"));
+    }
+}
+
 void testUnreadableExistingFile()
 {
     if (::geteuid() == 0) {
@@ -789,10 +886,11 @@ int main(int argc, char **argv)
     testNewerSchemaReadOnly();
     testInjectedWriteFailures();
     testInjectedBackupFailures();
+    testNoSymlinkStorePathsAndDataArea();
     testUnreadableExistingFile();
 
     if (g_failures == 0) {
-        out() << "PASS: settings-store (" << 13 << " groups)\n";
+        out() << "PASS: settings-store (" << 14 << " groups)\n";
         return 0;
     }
     out() << g_failures << " failure(s)\n";

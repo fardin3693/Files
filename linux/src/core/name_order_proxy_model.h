@@ -2,6 +2,7 @@
 #pragma once
 
 #include "name_comparison.h"
+#include "settings/preference_types.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -78,6 +79,13 @@ public:
     void setNameProviders(NameProvider nameProvider, DirectoryProvider directoryProvider);
     void setSortKeyProviders(SizeProvider sizeProvider, ModifiedProvider modifiedProvider);
 
+    // Adapter boundary for persisted settings. Grouping flags and the two
+    // independent hidden-item switches are inputs only; this proxy applies
+    // filtering at the presentation edge and never asks `files::fs` to hide
+    // entries. Group-by mode remains a later presentation feature.
+    void setSortOptionsSnapshot(const files::settings::SortOptionsSnapshot &snapshot);
+    files::settings::SortOptionsSnapshot sortOptionsSnapshot() const { return m_sortOptions; }
+
     void setSourceModel(QAbstractItemModel *sourceModel) override;
     void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override;
     bool lessThan(const QModelIndex &sourceLeft, const QModelIndex &sourceRight) const override;
@@ -108,6 +116,9 @@ public slots:
     // order), for tests.
     QStringList orderedNames(const QModelIndex &sourceParent) const;
 
+protected:
+    bool filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const override;
+
 private:
     struct Level {
         QVector<int> rowOfRank;  // rank -> source row
@@ -135,6 +146,8 @@ private:
     ModifiedProvider m_modifiedProvider;
     Qt::SortOrder m_requestedOrder = Qt::AscendingOrder;
     int m_activeColumn = -1;
+    files::settings::SortOptionsSnapshot m_sortOptions;
+    bool m_hasSortOptions = false;
 
     // Mutable because lessThan() is const but ranking is a lazy cache fill.
     //

@@ -4,9 +4,10 @@
 > session continuing the Omarchy Linux migration (the user will simply point the
 > agent at this file). Keep this file updated at the end of every slice.
 >
-> Last updated: 2026-12-09, after Module 5 slice 2 (Qt Core settings store).
-> **10 bounded slices done, roughly 25–37 remaining** (authoritative table:
-> `docs/OMARCHY-MIGRATION.md` §"Remaining work").
+> Last updated: 2026-12-09, after Module 5 slice 3 (preference adapters).
+> **11 bounded slices done, roughly 24–35 remaining** (authoritative table:
+> `docs/OMARCHY-MIGRATION.md` §"Remaining work"). The next bounded task is
+> Module 5, slice 4 — migration/archive hardening.
 
 ---
 
@@ -31,17 +32,16 @@ all git work on that branch only.
 2. `docs/OMARCHY-MIGRATION.md` — 8-module plan, parity gate, current stage,
    remaining-work table.
 3. `docs/OMARCHY-SETTINGS-INVENTORY.md` — Module 5 slice 1: the 180-key
-   catalog with enum domains (§2), `LayoutPreferencesItem` / tags / favorites /
-   keybindings (§3), Linux applicability (§4), storage contract (§5), and the
-   slice plan (§6) whose row "3 — preference adapters" defines your task.
-4. `docs/OMARCHY-SETTINGS-STORE-SLICE.md` — Module 5 slice 2: the
-   `SettingsStore` you build on (`linux/src/settings/`), its contract-to-code
-   mapping, failure table (§5), and unverified list (§7). **Do not fork a
-   second persistence path**; every new JSON file goes through this store's
-   lock/temp/`fsync`/`rename`/backup machinery.
-5. `docs/OMARCHY-SORT-PARITY-SLICE.md` (blocked `SortOptions` hooks that your
-   typed snapshot unblocks) and `docs/OMARCHY-FS-WIRING-SLICE.md`
-   (`FsEntryModel`, the consumer of the hidden-item policy).
+   catalog, enum domains, data formats, migration contract, archive boundary,
+   and slice plan (§6), especially row "4 — migration/archive hardening."
+4. `docs/OMARCHY-SETTINGS-STORE-SLICE.md` and
+   `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` — the locked/atomic/recoverable
+   `SettingsStore`, typed adapters, Step 0 audit, current test baselines, and
+   limitations. **Do not fork a second persistence path**; imported JSON and
+   every settings file must use `SettingsStore`.
+5. `docs/OMARCHY-SORT-PARITY-SLICE.md` (Module 5 now supplies the input
+   boundary; actual Group-by presentation remains unimplemented) and
+   `docs/OMARCHY-FS-WIRING-SLICE.md` (`FsEntryModel`, hidden-item role consumer).
 6. `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`,
    `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md` — Module 4 contracts (symlink,
    dotfile, error-taxonomy rules you must not violate when touching xattrs).
@@ -57,9 +57,9 @@ all git work on that branch only.
 | Module | State |
 |---|---|
 | 1 Baseline inventory, 2 Architecture decision | Done |
-| 3 Core behavior | Name/Size/Date ordering done; **Type ordering** (needs Module 6 MIME/archives) and **`SortOptions`/grouping toggles** (need Module 5 settings — slice 3 provides them) remain |
+| 3 Core behavior | Name/Size/Date ordering done; Module 5 slice 3 now provides the `SortOptionsSnapshot`, folder/file priority, and hidden-item inputs. Group-by presentation and **Type ordering** (needs Module 6 MIME/archives) remain. |
 | 4 Filesystem foundation | Done (slices 1–4): `files-fs-foundation`, `files-shell-model`, wired into `linux/src/main.cpp` |
-| 5 Settings and persistence | Slice 1 (inventory) and slice 2 (`files-settings-core`: `settings_roots`, `flat_json`, `settings_store`, `settings-store` test) done. **The store is wired to no consumer yet.** Slice 3 is next; slice 4 (archive/migration hardening) after |
+| 5 Settings and persistence | Slices 1–3 done: inventory, `SettingsStore`, layout/tag/favorite/action adapters, and sort/hidden boundary. Adapters are not wired into the shell or Settings UI. Slice 4 (archive/migration hardening) is next. |
 | 6 Desktop integrations, 8 Hardening | Not started |
 | 7 Presentation | Prototype shell only (`linux/src/main.cpp` in a disposable `QTemporaryDir` sandbox) |
 
@@ -89,6 +89,14 @@ doc; never present a partial migration as feature-complete.
   token; integers/enums never coerced to zero; defaults are read-time only (no
   eager dump, no implicit migration); failed writes keep pending changes and
   never report `ok`; corrupt bytes are backed up before any replacement.
+  Store paths use component-wise no-follow directory walks; store leaves are
+  no-follow regular files (`O_NONBLOCK` + `fstat` prevents FIFO hangs).
+- Adapters: all JSON files use `SettingsStore`; validate directory identities
+  against the current path before rename fallback; never attach tag data using
+  a mismatched stored inode; xattrs use `user.files.tags` via no-follow file
+  descriptors; missing favorites are retained; empty action `KeyBinding` means
+  unbound. `SortOptionsSnapshot` supports only existing sort keys and
+  presentation-edge hidden filtering; `linux/src/fs/` never filters entries.
 - Tests only against in-memory models, synthetic fixtures, or disposable
   `QTemporaryDir` trees. Never a real home, XDG directory, or Trash.
 
@@ -108,128 +116,123 @@ cd /tmp/qtsrc && ./configure -prefix /tmp/qtwidgets-install -opensource -confirm
   -no-feature-printsupport -no-feature-opengl -no-feature-vulkan -no-feature-xcb \
   -no-feature-egl -no-pch && cmake --build . --parallel 2 && cmake --install .
 
-# Project build + static -no-icu tests (expect 10/11: name-comparison aborts on
+# Project build + static -no-icu tests (expect 11/12: name-comparison aborts on
 # POSIX collation only; fs-foundation prints its sandbox chown SKIP and passes)
 cd /home/user/Files
 cmake -S linux -B /tmp/proto-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/tmp/qtwidgets-install
 cmake --build /tmp/proto-build -j2
 ctest --test-dir /tmp/proto-build --output-on-failure
 
-# ICU re-check (expect 11/11). New CTest targets are picked up automatically;
+# ICU re-check (expect 12/12). New CTest targets are picked up automatically;
 # the script adds -I src/core -I src/fs -I src -I tests, so put new headers
 # under linux/src/<layer>/ and include them as "<layer>/<name>.h". Do not edit it.
 /tmp/toolsvenv/bin/pip download --no-deps -d /tmp/pyside PySide6-Essentials==6.5.3
 cd /tmp/pyside && python3 -m zipfile -e PySide6_Essentials-*.whl extracted
 cd /home/user/Files && python3 linux/tools/icu-recheck.py
 
-# Sanitizers for new/changed C++ (shared ICU runtime; stubs come from icu-recheck)
-W=/tmp/pyside/extracted/PySide6/Qt/lib
-g++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
-    -I/tmp/qtwidgets-install/include -I/tmp/qtwidgets-install/include/QtCore \
-    -Ilinux/src -Ilinux/tests <sources...> -o /tmp/asan/<test> \
-    -L$W -l:libQt6Core.so.6 -L/tmp/icurun/stubs -Wl,--allow-shlib-undefined -lpthread -ldl
-LD_LIBRARY_PATH=$W:/tmp/icurun/stubs ASAN_OPTIONS=detect_leaks=1 \
-    UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 /tmp/asan/<test>
+# Sanitizers for new/changed C++ (reconfigure this separate build as needed)
+cmake -S linux -B /tmp/proto-asan-build -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_PREFIX_PATH=/tmp/qtwidgets-install \
+  -DCMAKE_CXX_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1' \
+  -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address,undefined'
+cmake --build /tmp/proto-asan-build --target <new-test> -j2
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+  /tmp/proto-asan-build/<new-test>
+# For widget tests, also set QT_QPA_PLATFORM=offscreen.
 ```
 
 Tip: the Qt build tree already has headers and `moc` before `cmake --install`
 finishes, so `icu-recheck.py --qt /tmp/qtsrc --out /tmp/icurun-pre -k <name>`
 lets you iterate on a new test while the static install is still building.
 
-## Step 0 — review gate (before starting Module 5, slice 3)
+## Step 0 — review gate (before starting Module 5, slice 4)
 
-1. Rebuild the toolchain and confirm the **unchanged** Linux-code baseline:
-   Release build **0 compiler warnings**, static `-no-icu` **10/11**, ICU
-   re-check **11/11**. Do not mask any other failure.
-2. Review `docs/OMARCHY-SETTINGS-STORE-SLICE.md` and `linux/src/settings/`
-   against inventory §5: root injection and fail-closed XDG resolution; raw
-   preservation of keys and values; `$schemaVersion` handling (missing → v0,
-   v1, newer → read-only, invalid → recoverable error); read-time defaults with
-   no eager write; mismatch preservation; lock → re-read → merge → temp /
-   `fsync` / `rename` / directory `fsync`; corrupt and `pre-v1` backups;
-   read-only states; `FailureHook` coverage. Re-run `settings-store` under
-   ASan+UBSan+LSan. Confirm `git diff <base> -- src/` is empty and
-   `linux/src/main.cpp` is unchanged since slice 2 did not touch it.
-3. Fix any real defect found in a prior slice **first**, with a fixture-only
-   regression test, and record it in the new slice document. Do not silently
-   broaden the task.
+1. Rebuild the toolchain and verify the completed slices 1–3 as the baseline:
+   Release build **0 project compiler warnings**, static `-no-icu` **11/12**
+   (only `name-comparison` may abort on POSIX collation), ICU re-check **12/12**,
+   and both `settings-store-test` (14 groups) and `settings-adapters-test` (7
+   groups) clean under ASan+UBSan+LSan. Do not mask any other failure.
+2. Read `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` and audit the existing
+   persistence/adapters against inventory §5–§6: no-follow store paths and
+   regular-file check; Config/Data roots; raw-value/schema preservation;
+   identity validation; xattr/fallback behavior; action/favorite sentinels;
+   `SortOptionsSnapshot` and hidden policy. Reconfirm
+   `git diff <base> -- src/` is empty and `linux/src/main.cpp` remains unchanged.
+3. Fix any real prior-slice defect **first**, with a fixture-only regression
+   test and a written addendum. Do not broaden the archive task or add UI.
 
-## Your bounded task — Module 5, slice 3: preference adapters
+## Your bounded task — Module 5, slice 4: migration/archive hardening
 
-Implement the typed adapters from inventory §6 (row "3 — preference adapters")
-**on top of `SettingsStore`**. No settings pages, no user-facing controls, no
-Module 6 integrations (udisks2, portals, MIME), no ZIP import/export
-transaction (that is slice 4). `src/` stays untouched.
+Implement inventory §5.5 and §6 row "4 — migration/archive hardening" on top of
+`SettingsStore` and the slice-3 adapters. Slice 4 is required to complete Module
+5's persistence contract: the Windows-compatible import/export members and
+recoverable multi-file import remain outstanding. No settings pages or
+import/export UI, no Module 6 services, and no `src/` edits.
 
 ### In scope
 
-1. **Per-folder layout store** (`layout_preferences.json`; inventory §3.1,
-   §5.2): object with `$schemaVersion` and an `entries` array. Each entry
-   carries `lastKnownPath`, optional device/inode identity, and the serialized
-   `LayoutPreferencesItem` fields — take the exact field list and numeric enum
-   domains from inventory §2.10/§2.11/§3.1. Path lookup with identity fallback
-   across rename; unknown entry fields preserved; defaults fall back to the
-   global `LayoutSettingsService` keys read through `SettingsStore`.
-2. **File-tag definitions** (`filetags.json`: `$schemaVersion` + `FileTagList`
-   with uid/name/color; inventory §2.6/§3.2) and a **per-file association
-   store**: an xattr adapter (name it and justify it in the doc, e.g.
-   `user.files.tags`) plus the `${XDG_DATA_HOME}/files/file_tags.json` fallback
-   when xattrs are unsupported (`ENOTSUP`) or not permitted. Stable tag UIDs;
-   unknown definition fields preserved; never follow symlinks when reading or
-   writing xattrs on an entry.
-3. **Ordered favorites** (`pinned_folders.json`; inventory §3.3): ordered path
-   entries with `$schemaVersion`, dedupe, move, and missing-path retention
-   (never drop a pinned path because it is currently unmounted).
-4. **Action keybinding / toolbar adapters** (inventory §2.1
-   `ActionsSettingsService`, §2.8 toolbar/context-menu keys): typed read/write
-   of `ActionWithParameterItem`-shaped records with the reference's sentinel
-   semantics (empty list = "all defaults"; explicit empty hotkey = "unbound"),
-   unknown members preserved.
-5. **Typed `SortOptions` snapshot and hidden-item policy boundary**: a value
-   type (sort column, direction, `prioritizeFilesOrFolders`, group-by,
-   `ShowDotFiles`/`ShowHiddenItems`) resolved from global + per-folder
-   preferences and exposed to `FsEntryModel` / `NameOrderProxyModel` **as an
-   input only**. Module 3's ordering rules stay where they are; connect the
-   blocked hooks in `docs/OMARCHY-SORT-PARITY-SLICE.md` only if that stays
-   small, otherwise leave wiring to Module 7 and say so. The hidden-item policy
-   distinguishes dotfiles from an explicit hidden marker and never filters
-   inside `linux/src/fs/`.
-6. **Headless CTest target(s)** on `QTemporaryDir`/in-memory fixtures only:
-   path/identity fallback and rename, unknown-preference preservation, tag
-   definition/association round-trip, xattr-unavailable fallback (simulate
-   `ENOTSUP` deterministically through an injectable hook — do not depend on
-   the sandbox filesystem), hidden-dot vs explicit-marker distinction,
-   keybinding sentinels, column/order migration, favorites ordering, defaults.
-   Keep the target structure compatible with `linux/tools/icu-recheck.py`.
+1. **Windows JSON/ZIP reader and manifest** — recognize the current four
+   Windows member names (`user_settings.json`, `filetags.json`, `filetags.db`,
+   `user_settings.db`; the `.db` members are JSON, not SQLite). Define a
+   versioned `manifest.json` for Linux-created archives; also accept legacy
+   Windows ZIPs that lack a manifest, using only the allowlisted legacy members
+   and strict resource limits. Validate member names, lengths/hashes where
+   available, duplicate entries, absolute paths, `..`, symlinks,
+   compression/size limits, and unsupported archive features before extracting
+   or mutating any store.
+2. **Legacy import adapters** — migrate `OpenItemsWithOneClick` and
+   `OpenFoldersWithOneClick` using the exact mappings in inventory §2.7;
+   translate supported per-folder layout records and tag definitions/association
+   records without losing unknown keys or fields. Preserve unresolved Windows
+   drive paths, shell IDs, FRNs, ADS references, and unknown values as dormant
+   import data plus diagnostics; never guess Linux path mappings or touch ADS.
+3. **Staged multi-file transaction/recovery** — validate every member first,
+   stage safe writes and pre-import backups under the injected Config roots, and
+   write a durable journal in `transactions/`. Commit stores in a deterministic
+   order with locks and directory fsyncs; recover interrupted work on next load
+   by explicit deterministic roll-forward or rollback. Never report partial
+   import success. Do not promise atomicity across files without a journal and
+   recovery test.
+4. **Export rules** — emit the versioned manifest and compatible JSON members;
+   exclude the six session/history keys per inventory §5.5 by default. Only
+   include explicitly selected app theme assets under safe names and size caps;
+   do not package arbitrary file contents, caches, Trash, recents, or telemetry.
+5. **Fixture-only tests** — synthetic Windows JSON/ZIP fixtures in the test
+   tree, temporary roots, corrupt/partial archives, unknown-member preservation,
+   one-click mappings, unsupported path retention, traversal/absolute/duplicate
+   member rejection, hash/length failures, interrupted transaction recovery,
+   backup restoration, and export member/manifest rules. No personal or real
+   XDG paths.
 
 ### Out of scope
 
-- Settings UI, settings pages, or shell controls for any of the above.
-- ZIP import/export, the `transactions/` journal, legacy one-click
-  translation, Windows-fixture migration (slice 4).
-- Desktop services (Module 6); modifying `src/`; running on
-  Omarchy/Hyprland/Wayland.
+- Settings/import/export UI or changes to `linux/src/main.cpp`.
+- Module 6 desktop integrations; Settings pages and cross-platform controls
+  (Module 7); modifications to the Windows reference under `src/`.
+- Arbitrary file migration, automatic Windows-to-Linux path translation, NTFS
+  ADS reads/writes, copying user theme files without explicit selection, or
+  claims of Omarchy/Wayland behavior.
 
 ### Deliverables
 
-- Adapters under `linux/src/settings/` (or a sibling layer you justify),
-  CMake/CTest registration, fixture-only tests.
-- `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`: Step 0 results, contract-to-code
-  mapping, test/build/sanitizer evidence, failure behavior, honest unverified
-  list.
-- Update `docs/OMARCHY-MIGRATION.md` (stage, slice counts); `AGENTS.md` if an
-  invariant or baseline changes; `linux/README.md`; and this prompt to point to
-  Module 5 slice 4 (or to Module 3's unblocked `SortOptions` work if slice 4 is
-  judged unnecessary — write the reason). Commit, push only the active branch,
-  open/update its PR.
+- A safe archive/migration layer under `linux/src/settings/` or a justified
+  sibling layer, using the existing store and transaction/backups directories.
+- Fixture-only CTest coverage, CMake registration, and zero-warning build.
+- `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` with Step 0 review, formats and
+  decisions, threat/failure model, transaction recovery rules, test/build/
+  sanitizer evidence, and unverified list.
+- Update `docs/OMARCHY-MIGRATION.md`, `linux/README.md`, `AGENTS.md` if an
+  invariant/baseline changes, the settings inventory status, and this prompt.
+  Commit, push only the active branch, and open/update its PR.
 
 ## Definition of done for any slice
 
 1. Zero warnings under `-Wall -Wextra -Wpedantic`.
 2. New behaviour (and any Step 0 fix) covered by a headless, fixture-only
    CTest target; existing targets stay green.
-3. Baselines hold: static `-no-icu` **10/11** and ICU **11/11** before your
-   change; with N new targets expect **(10+N)/(11+N)** and **(11+N)/(11+N)**.
+3. Baselines hold: static `-no-icu` **11/12** (only `name-comparison` is
+   environment-limited) and ICU **12/12** before your change; with N new targets
+   expect **(11+N)/(12+N)** native and **(12+N)/(12+N)** ICU.
 4. New/changed C++ is ASan+UBSan+LSan clean.
 5. `git diff <base> -- src/` is empty.
 6. The slice doc records the Step 0 audit, contract-to-code mapping,

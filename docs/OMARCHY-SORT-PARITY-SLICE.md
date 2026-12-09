@@ -203,15 +203,16 @@ specifications now embodied in the code:
       are listed as remaining gaps. Evidence: `testTypeColumnKeepsSourceOrder` and
       `testIndexMappingSelectionAndRenameAfterMigratedSort` (Type still mirrors
       `QFileSystemModel::sort(2, ...)`; unimplemented keys fall back to base
-      `lessThan` + base sort). **Gaps recorded:** (a) Type ordering is QFileSystemModel's
-      locale-dependent label order, not the reference's `ItemType` semantics —
-      deliberately out of scope per D1; (b) the reference's `SortOptions` surface
-      (sort-by-name-pull-down extras, `SortDirectoriesAlongsideFiles` /
-      `SortFilesFirst` user toggles, grouping/split options) is not implemented —
-      the two grouping toggles exist only as the hard-coded defaults above, with no
-      settings UI per the slice constraints; (c) Windows-only classifications
-      (`.lnk`/`.url` launchers, archive containers, reparse-point shortcuts) are not
-      mapped and belong to the archives/integrations module.
+      `lessThan` + base sort). **At the original slice checkpoint**, gaps were:
+      (a) Type ordering is QFileSystemModel's locale-dependent label order, not the
+      reference's `ItemType` semantics — deliberately out of scope per D1;
+      (b) the `SortOptions` value/settings surface and grouping inputs had not been
+      added; Module 5 slice 3 now supplies `SortOptionsSnapshot`, supported sort-key
+      selection, folder/file priority inputs, and hidden-item switches, but no Settings
+      UI or shell settings load. Group-by presentation remains unimplemented; see the
+      2026-12-09 addendum below; (c) Windows-only classifications (`.lnk`/`.url`
+      launchers, archive containers, reparse-point shortcuts) are not mapped and
+      belong to the archives/integrations module.
 - [x] B8. Index mapping, selection, rename, and trash stay correct after each column
       sort, including when the sorted column has duplicate values. Evidence:
       `testIndexMappingSelectionAndRenameAfterMigratedSort` (proxy/source mapping,
@@ -334,3 +335,34 @@ fallback but the collation-independent assertions hold in both environments), an
 performance on real user-scale directories. Windows classification mappings
 (`.lnk`/`.url`, archives, reparse points) are documented from reference source, not
 executed — there is no Windows environment in the sandbox.
+
+---
+
+## Addendum — Module 5, slice 3 input boundary (2026-12-09)
+
+`docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` implements the typed settings-side
+value boundary that the original B7 note marked as blocked. This does **not**
+make the sort UI/settings store part of the prototype shell:
+
+- `SortOptionsSnapshot` carries sort/group enums, property IDs, directions,
+  folder/file priority toggles, and separate `ShowDotFiles` and
+  `ShowHiddenItems` values.
+- `NameOrderProxyModel::setSortOptionsSnapshot()` maps only the already
+  supported `Name`, `Size`, and `DateModified` sort keys and direction. It
+  passes `SortFilesFirst` and `SortDirectoriesAlongsideFiles` into the existing
+  grouping predicate. Unknown, Type, property, and other option values remain
+  represented but are not remapped to a different sort key; Group-by sections
+  are still not rendered.
+- `FsEntryModel` exposes an explicit-hidden role populated by a supplied path
+  set. It does not infer `.hidden` files or filter rows. The proxy applies the
+  presentation filter from the two independent hidden flags; the filesystem
+  enumeration layer continues to list all entries.
+- The seven-group `settings-adapters` CTest covers supported sort mappings,
+  grouping inputs, visible-row filtering, changes to explicit-hidden paths,
+  and dotfile-versus-marker distinctions with disposable fixtures. Settings
+  are not loaded or applied by `linux/src/main.cpp`, and no Settings UI was
+  introduced.
+
+Type ordering and Windows shortcut/archive classification remain open. Desktop,
+Wayland, Omarchy, XDG marker discovery, and full Group-by presentation remain
+unverified or unimplemented as documented in the Module 5 slice report.

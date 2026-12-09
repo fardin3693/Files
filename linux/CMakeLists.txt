@@ -31,7 +31,7 @@ add_library(files-name-sort-core STATIC
     # item_classification.h (the reference grouping predicate) is header-only.
 )
 target_link_libraries(files-name-sort-core PUBLIC Qt6::Core)
-target_include_directories(files-name-sort-core PUBLIC src/core)
+target_include_directories(files-name-sort-core PUBLIC src/core src)
 files_enable_warnings(files-name-sort-core)
 
 # Module 4 filesystem foundation: Linux path semantics, entry metadata,
@@ -61,15 +61,16 @@ target_link_libraries(files-shell-model PUBLIC Qt6::Widgets files-name-sort-core
 target_include_directories(files-shell-model PUBLIC src/core src/fs)
 files_enable_warnings(files-shell-model)
 
-# Module 5, slice 2 settings core: injectable XDG roots, a raw-preserving flat
-# JSON object document, and the locked/atomic/recoverable SettingsStore.
-# Qt Core only (QLockFile, QDateTime, QJsonDocument for nested convenience
-# access) plus POSIX open/fsync/rename, so the tests run headless. Headers are
-# included as "settings/<name>.h" from the src/ root.
+# Module 5 settings core: injectable XDG roots, raw-preserving JSON tokens,
+# the locked/atomic/recoverable SettingsStore, and typed preference adapters.
+# Qt Core plus POSIX open/fsync/rename/xattr; tests use disposable roots and
+# injected hooks. Headers are included as "settings/<name>.h" from src/.
 add_library(files-settings-core STATIC
     src/settings/settings_roots.cpp
     src/settings/flat_json.cpp
+    src/settings/raw_json_values.cpp
     src/settings/settings_store.cpp
+    src/settings/preference_adapters.cpp
 )
 target_link_libraries(files-settings-core PUBLIC Qt6::Core)
 target_include_directories(files-settings-core PUBLIC src)
@@ -192,6 +193,15 @@ if(BUILD_TESTING)
     target_include_directories(settings-store-test PRIVATE tests)
     files_enable_warnings(settings-store-test)
     add_test(NAME settings-store COMMAND settings-store-test)
+
+    # Preference adapter coverage uses synthetic JSON and xattr hooks plus
+    # disposable QTemporaryDir roots. Sort visibility is tested with an
+    # in-memory source model; no live settings, user files, or mounts.
+    add_executable(settings-adapters-test tests/settings_adapters_test.cpp)
+    target_link_libraries(settings-adapters-test PRIVATE files-settings-core files-shell-model)
+    target_include_directories(settings-adapters-test PRIVATE tests)
+    files_enable_warnings(settings-adapters-test)
+    add_test(NAME settings-adapters COMMAND settings-adapters-test)
 
     # A statically built Qt resolves platform plugins at build time; link the
     # offscreen plugin explicitly when the Qt we found is static (recipe in

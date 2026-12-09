@@ -28,7 +28,7 @@
 ## Build and run on Omarchy (Arch)
 
 ```bash
-sudo pacman -S --needed base-devel cmake qt6-base qt6-wayland
+sudo pacman -S --needed base-devel cmake qt6-base qt6-wayland libarchive zlib
 cmake -S linux -B linux/build -DCMAKE_BUILD_TYPE=Release
 cmake --build linux/build -j
 QT_QPA_PLATFORM=wayland ./linux/build/files-linux-prototype
@@ -122,8 +122,30 @@ shell** and adds no Settings UI:
   hooks, and one real descriptor-based xattr round-trip-or-fallback probe.
   No real `$HOME`, XDG directory, mount, or Trash is used.
 
-Archive import/export, Windows path translation, one-click migration,
-transaction journaling, and settings pages remain Module 5 slices 4 / 7.
+Archive import/export, Windows path translation, one-click migration, and
+transaction journaling are implemented in Module 5 slice 4. Settings pages
+remain Module 7 work.
+
+## Settings archive and import recovery (Module 5, slice 4)
+
+`src/settings/settings_archive.{h,cpp}` implements a bounded ZIP boundary using
+libarchive (public C API) and zlib for ZIP DEFLATE. Configure requires
+`LibArchive` and `ZLIB`; install the current distro-maintained packages rather
+than vendoring either dependency. New ZIPs carry a versioned manifest with
+payload byte lengths and SHA-256 values. Legacy imports are limited to the four
+known Windows ZIP members. ZIP paths are identifiers only and are never used as
+extraction destinations.
+
+The headless `settings-archive` target exercises legacy JSON mappings, unknown
+value/path retention, safety rejection, export exclusions/opt-in members, and
+multi-store journal interruption/recovery against disposable `QTemporaryDir`
+roots. All native Config/Data JSON changes flow through `SettingsStore`.
+Recovery is exposed as `recoverSettingsArchiveTransactions()` and must run
+before consumers load affected stores; the prototype shell does not yet wire
+that call. Theme assets are validated/exportable only when selected, but are
+not installed by the JSON importer. See
+`docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for the format, transaction/recovery
+contract, threat model, dependency evaluation, and verification limitations.
 
 ## Filesystem foundation & shell wiring (Module 4, slices 1–4)
 
@@ -228,16 +250,18 @@ remains unverified.
 
 ## Current verification status
 
-- Build: **the prototype and all 12 test executables compile with no warnings**
+- Build: **the prototype and all 13 test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against Qt 6.5.3 built from the pinned `qtbase`
-  tag inside the sandbox. The new/changed settings and adapter targets pass
-  AddressSanitizer + UndefinedBehaviorSanitizer + LeakSanitizer.
-- Tests: 11/12 CTest targets pass with the static `-no-icu` build. The sole
+  tag inside the sandbox. Settings-store (14 groups), settings-adapters (7
+  groups), and settings-archive (12 groups) passed ASan + UBSan + LSan; see
+  `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for commands and exact results.
+- Tests: **12/13** CTest targets pass with the static `-no-icu` build. The sole
   failure is `name-comparison`, because POSIX collation in this Qt build does
-  not support case-insensitive comparison (`A`/`a`). All 12 pass when re-linked
-  against the ICU-enabled Qt 6.5.3 runtime (`PySide6-Essentials==6.5.3` wheel;
-  recipe in `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's
-  ownership test reports its expected sandbox `chown` skip and exits successfully.
+  not support case-insensitive comparison (`A`/`a`). All **13/13** pass when
+  re-linked against the ICU-enabled Qt 6.5.3 runtime
+  (`PySide6-Essentials==6.5.3` wheel; recipe in
+  `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's ownership
+  test reports its expected sandbox `chown` skip and exits successfully.
 - Runtime: the Details view, `FsEntryModel`, `NameOrderProxyModel`, live
   `DirectoryWatcher` batches, `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link
   dimming, read-only `Drives` formatting, sandboxed rename/trash, and the

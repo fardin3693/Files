@@ -1,165 +1,126 @@
 # Handoff prompt — next Omarchy migration agent
 
-> **Updated:** 2026-12-09, after Module 5 slice 3 (preference adapters).
-> **Next task:** Module 5 slice 4 — migration/archive hardening.
-> **Progress estimate:** 11 bounded slices complete; about 24–35 remain. See
-> `docs/OMARCHY-MIGRATION.md` for the current estimate and its assumptions.
+> **Updated:** 2026-12-09, after implementation and verification of Module 5,
+> slice 4.
+> **Current estimate:** 12 bounded slices complete; about 23–34 remain. This is
+> an effort-range estimate, not a schedule. Breakdown and assumptions are in
+> `docs/OMARCHY-MIGRATION.md`.
+> **Next task:** Module 6, slice 1 — headless MIME/open-with capability
+> detection. Do not launch handlers or add UI/shell wiring.
 
-You are continuing the Files → Omarchy Linux migration: a staged port of the
-Windows/.NET WinUI reference in `src/` to C++17 + Qt 6 Widgets. Work only on
-the active branch named in the session's branch note. Do not switch or rename
-branches. Keep `src/` untouched. Complete the bounded task below, document and
-verify it, then commit and push only the active branch and update its existing
-PR (or open one if none exists).
+## Copy-ready instruction
 
-## Read first
+Continue the Files → Omarchy Linux migration by completing exactly one bounded
+slice: **Module 6, slice 1 — MIME/open-with capability detection**. Do not ask
+the user questions; use the best judgment within the constraints below and
+record unresolved assumptions instead of expanding scope.
 
-1. `AGENTS.md` — repository-wide rules and safety invariants.
-2. `docs/OMARCHY-MIGRATION.md` — module state, parity gate, and remaining-work
-   estimate.
-3. `docs/OMARCHY-SETTINGS-INVENTORY.md` — Module 5 contracts, especially
-   §§2.7, 3.2, 3.6, 5.4–5.5, and the slice-4 row in §6.
-4. `docs/OMARCHY-SETTINGS-STORE-SLICE.md` and
-   `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` — the existing SettingsStore,
-   adapters, failure behavior, safety rules, and current test evidence. Do not
-   create a parallel JSON persistence path.
-5. `docs/OMARCHY-ARCHITECTURE-DECISION.md` §§4–5 — layering and dependency
-   fallbacks.
-6. `linux/README.md` and the relevant `linux/src/settings/` implementation and
-   tests.
-7. `docs/OMARCHY-NAME-SORT-SLICE.md` — the canonical Qt 6.5.3 toolchain recipe
-   and ICU re-check notes. `/tmp` build artifacts are not portable between
-   sessions; use that recipe rather than maintaining a second one here.
+### Mandatory guardrails
 
-## Current state and Step 0 gate
+- Work only on the current branch named in the latest Arena branch note. Never
+  switch, create, rename, or push another branch. Commit and push only the
+  active branch, then update its existing PR or open one if none exists.
+- Keep top-level `src/` and `linux/src/main.cpp` unchanged. Do not disconnect or
+  alter the C# reference.
+- Do not add UI, shell wiring, handler launching, portal calls, MIME service
+  installation, or Module 7/8 behavior. This slice only detects and reports
+  capabilities and resolves a default-handler association when present.
+- Tests may use only synthetic data, injected environment/executable roots,
+  in-memory models, and disposable `QTemporaryDir` fixtures. Never inspect or
+  modify real `$HOME`, XDG settings, user `mimeapps.list`, desktop entries,
+  user files, mounts, Trash, or a live desktop session. Do not execute Omarchy,
+  Hyprland, or Wayland.
+- Preserve existing behavior unless source evidence requires a documented
+  difference. Do not claim desktop parity from headless tests.
 
-Modules 1–2 are complete; Module 3 has name/Size/Date sorting and the typed
-settings input boundary, with Group-by presentation and Type ordering still
-open. Module 4 slices 1–4 are complete. Module 5 slices 1–3 are complete:
-the settings inventory, `SettingsStore`, preference adapters, and hidden-item
-boundary. The adapters are headless and are **not** loaded by the prototype
-shell. Module 6 has not started; Module 7 is still a prototype shell.
+### Read before implementation
 
-Before changing code:
+1. `AGENTS.md` and the latest Arena branch/status note.
+2. `docs/OMARCHY-MIGRATION.md` for module state, estimate, and parity gate.
+3. `docs/OMARCHY-ARCHITECTURE-DECISION.md` §5 for optional desktop-service
+   detection, dependency choices, and failure fallbacks.
+4. `docs/OMARCHY-BASELINE-INVENTORY.md` for reference MIME/open-with behavior.
+5. `linux/README.md` for the current prototype boundary and test policy.
+6. `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for current dependency/build/test
+   conventions and the rule that settings recovery remains unwired until a
+   future caller consumes those stores.
 
-1. Rebuild/verify the prescribed Qt environment using the canonical recipe.
-2. Build Release with `-Wall -Wextra -Wpedantic`; resolve any new warning.
-3. Run the native CTest suite. Current baseline is **11/12**: only
-   `name-comparison` aborts because the static `-no-icu` Qt build cannot do the
-   POSIX case-insensitive collation check (`A` vs `a`). Do not mask any other
-   failure.
-4. Run the ICU-enabled re-check; the current baseline is **12/12**. The
-   filesystem foundation's sandbox `chown` case prints its documented skip
-   and exits successfully.
-5. Re-run `settings-store-test` (14 groups) and
-   `settings-adapters-test` (7 groups) under ASan+UBSan+LSan. Use the tested
-   CMake sanitizer pattern from the slice report; set
-   `QT_QPA_PLATFORM=offscreen` for widget tests if needed.
-6. Audit the SettingsStore/adapters against their slice reports. Confirm
-   `git diff <base> -- src/` is empty and `linux/src/main.cpp` remains
-   unchanged. Fix a real prior-slice defect first only if found; add a focused
-   fixture regression and record it in this slice's report.
+### Step 0 — audit and verification gate
 
-Keep tests to synthetic inputs and disposable `QTemporaryDir` roots. Never
-read or write a real home directory, XDG directory, personal settings/archive,
-mount, or Trash. No Omarchy/Hyprland/Wayland execution is in scope.
+- Confirm the current branch, working tree, baseline commit, and any existing
+  PR. Review the relevant reference behavior and the current Linux architecture
+  before editing.
+- Recreate the prescribed Qt 6.5.3 verification toolchain from
+  `docs/OMARCHY-NAME-SORT-SLICE.md`; `/tmp` artifacts do not persist between
+  sessions. Use the project warning flags (`-Wall -Wextra -Wpedantic`).
+- Build and run native CTest plus the ICU re-check. Report actual counts. The
+  current baseline is 12/13 native because static `-no-icu` Qt cannot satisfy
+  the locale-dependent `name-comparison` test; the ICU-enabled baseline is
+  13/13. Do not describe the native suite as fully passing if that exception
+  remains.
+- For new C++, build/run the relevant tests under ASan + UBSan + LSan and
+  record actual outcomes.
+- Check `git diff <base> -- src/` is empty and verify `linux/src/main.cpp` has
+  not changed. Use only the synthetic/disposable test roots specified above.
 
-## Bounded task — Module 5, slice 4: migration/archive hardening
+### Bounded implementation scope
 
-Complete the import/export and migration contract in inventory §§5.4–5.5 and
-§6. This is required to complete Module 5's persistence layer. Do not add
-Settings UI, shell wiring, Module 6 services, or modify `src/`.
+Create a small headless C++17/Qt Core capability boundary that:
 
-### 1. ZIP reader, legacy compatibility, and manifest
+- Detects whether `xdg-mime` and `gio` are available using caller-injected
+  executable search paths; do not invoke either command.
+- Reads only caller-injected synthetic `mimeapps.list` and desktop-entry roots
+  to resolve a default handler for a supplied MIME type. No implicit lookup of
+  the current user's home, XDG directories, or host desktop configuration.
+- Returns structured results that distinguish available tools, a resolved
+  default handler, unknown/unsupported MIME types, missing handlers, malformed
+  associations, and I/O/parse diagnostics. Keep an install hint advisory; do
+  not install packages or run the handler.
+- Treat MIME types and desktop-entry references as untrusted input. Validate
+  boundaries and reject malformed references without path traversal or
+  executing content. Avoid adding dependencies unless their maintenance,
+  license, API/security posture, and build impact are documented.
 
-- Recognize the four existing Windows ZIP members:
-  `user_settings.json`, `filetags.json`, `filetags.db`, and
-  `user_settings.db`. The `.db` files are UTF-8 JSON exports, **not SQLite**:
-  `filetags.db` contains `TaggedFile` path/FRN/tag-ID rows, and
-  `user_settings.db` contains per-folder layout records.
-- Define a versioned `manifest.json` for newly produced Linux archives with
-  format/version, app version, member names, byte lengths, and hashes. Accept
-  legacy Windows ZIPs without a manifest, but only under a strict allowlist and
-  resource limits.
-- Validate all archive metadata and member data before extraction or store
-  mutation. Reject absolute paths, `..`, duplicate names, symlinks, oversized
-  entries/archives, hash or length mismatches, and unsupported executable or
-  archive features. Do not trust archive paths as filesystem destinations.
-- If a ZIP library is needed, evaluate its license, maintenance, API stability,
-  security history, and build impact in the slice report. Do not silently rely
-  on Qt private ZIP APIs or hand-roll DEFLATE handling without a documented
-  security review.
+Fixture-only tests should cover available/missing injected executables,
+synthetic default associations, malformed desktop-entry references, unknown
+MIME types, and useful failure diagnostics. Add further cases where the audit
+finds concrete security or parsing boundaries. Register the target with CTest
+and keep it headless. Do not add private Qt APIs or shell-command execution.
 
-### 2. Import mapping and preservation
+### Deliverables and completion criteria
 
-- Translate `OpenItemsWithOneClick` and `OpenFoldersWithOneClick` using the
-  exact mappings in inventory §2.7. Migrate supported layout records, tag
-  definitions, and tag-association records through the Module 5 adapters.
-- Preserve unknown JSON members and unresolved Windows paths, Shell IDs, FRNs,
-  ADS references, and unknown enum/value data as dormant import data with
-  diagnostics. Never guess a Windows-to-Linux path mapping or read/write ADS.
-- Default import merges keys/records represented by the archive and retains
-  existing unknown values not mentioned by it. Any explicit replace mode must
-  identify the stores it replaces and take recoverable pre-import backups.
+- The focused detection service and headless fixture tests compile with no new
+  project warnings and pass under the required sanitizer configuration.
+- A slice report documents reference audit, design and dependency evaluation,
+  trust/security boundary, failure behavior, test commands/results, and what
+  remains unverified on Omarchy/Wayland.
+- Update `linux/README.md`, `docs/OMARCHY-MIGRATION.md`, this handoff, and other
+  status/inventory files only where their current facts change. Update
+  `AGENTS.md` only if a repository-wide rule or verified baseline changes.
+- Run `git diff --check`, verify the scope boundaries, then commit/push only the
+  active branch and update/open its PR. Report incomplete checks and limitations
+  honestly.
 
-### 3. Multi-file transaction and recovery
+## Current project state
 
-- Validate every archive member before changing any store.
-- Keep pre-import backups under the injected Config `backups/` directory and
-  the durable journal/staging under Config `transactions/`, as inventory §5.1
-  specifies. Coordinate final writes to every affected Config **and Data**
-  store through injected roots; never route an archive member to a path supplied
-  by the archive.
-- Define a deterministic commit order and deterministic roll-forward or
-  rollback on restart; test interruption at each meaningful stage.
-- Use the existing `SettingsStore` locking, merge, backup, and durable-write
-  behavior for settings JSON. Do not claim cross-file atomicity or success when
-  only part of an import is committed. Document the unavoidable crash/failure
-  states and the recovery result for each.
+- Modules 1–2 are complete. Module 3 still has Group-by presentation and
+  Type-column ordering open. Module 4 slices 1–4 are complete.
+- Module 5 slices 1–4 have implementation reports. The slice-4 Release build
+  passed; native CTest was 12/13 due only to the documented static no-ICU
+  collation limitation, ICU CTest was 13/13, and the three settings targets
+  passed ASan + UBSan + LSan. Archive recovery remains a headless API and is not
+  called from `linux/src/main.cpp`; a future shell/settings-consumption slice
+  must recover before reading affected stores. Selected theme-asset installation
+  and import/export UI remain unimplemented.
+- Module 6 has not started. Module 7 remains a prototype shell. No Omarchy,
+  Hyprland, or Wayland runtime verification is claimed.
 
-### 4. Export behavior
+## Remaining-work estimate
 
-- Emit a versioned manifest and compatible JSON members. Exclude the six
-  session/history keys listed in inventory §5.5 by default.
-- Linux archives may include `pinned_folders.json`. Include app theme assets
-  only when explicitly selected, under namespaced safe member names and
-  documented size limits. Do not include arbitrary file contents, caches,
-  Trash, recents, telemetry, or unrelated user data.
-
-### 5. Fixture-only tests
-
-Add synthetic archive/JSON fixtures and headless CTest coverage for at least:
-legacy no-manifest Windows imports; manifest validation; each supported member
-mapping; unknown-member preservation; one-click mappings; unresolved path/FRN
-retention; traversal, absolute, duplicate, symlink, oversized, malformed,
-hash/length mismatch and unsupported-feature rejection; no mutation before full
-validation; interrupted transaction recovery/backup restoration; and export
-member/manifest/exclusion rules. Tests must use temporary roots and must not
-access real user data.
-
-## Out of scope
-
-- Settings/import/export UI, settings pages, and changes to `linux/src/main.cpp`.
-- Module 6 desktop services; Module 7 presentation beyond this headless
-  persistence boundary; any change under `src/`.
-- Arbitrary file migration, guessed Windows path conversion, ADS access, or
-  claims of real Omarchy/Wayland behavior.
-
-## Deliverables and done criteria
-
-- Safe archive/migration code in `linux/src/settings/` or a justified sibling
-  layer; CMake/CTest registration; fixture-only tests; zero compiler warnings.
-- `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` with Step 0 audit, archive format,
-  import/export mapping, threat/failure model, transaction/recovery rules,
-  test/build/sanitizer evidence, and an honest unverified list.
-- Update `docs/OMARCHY-MIGRATION.md`, `linux/README.md`, the inventory status,
-  and this handoff. Update `AGENTS.md` only if a repository-wide invariant or
-  verification baseline changes.
-- Existing baseline remains native **11/12** (the documented no-ICU exception)
-  and ICU **12/12**, before new targets; with `N` new CTest targets, expect
-  **(11+N)/(12+N)** native and **(12+N)/(12+N)** ICU if all new tests pass.
-  New/changed C++ must pass ASan+UBSan+LSan. `git diff <base> -- src/` must be
-  empty.
-- Check all acceptance criteria, inspect `git diff --check`, commit/push only
-  the active branch, and update/open the PR. Report the known native collation
-  limitation rather than disguising it as a passing full suite.
+The current plan estimates **about 23–34 bounded slices remaining**: Module 3
+(1–2), Module 4 (0), Module 5 (0 for the persistence milestone), Module 6
+(6–8), Module 7 (12–18), and Module 8 (4–6). The estimate separates roughly
+14–21 engineering slices from 9–13 verification/hardening slices. It is a
+rough scope estimate, not a timeline; cross-cutting Omarchy/Wayland verification
+and future shell recovery/theme-asset decisions remain explicit open work. See
+`docs/OMARCHY-MIGRATION.md` for the full basis and caveats.

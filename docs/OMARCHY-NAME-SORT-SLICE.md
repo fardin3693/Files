@@ -157,9 +157,33 @@ cd /tmp/qtsrc && ./configure -prefix /tmp/qtwidgets-install \
   -no-feature-opengl -no-feature-vulkan -no-feature-xcb -no-feature-egl -no-pch
 cmake --build . --parallel 2 && cmake --install .
 
-# 4. Project build + tests
+# 4. ZIP dependency for Module 5, slice 4 (no system libarchive/zlib in this sandbox)
+curl -sL -o /tmp/zlib-1.3.1.tar.gz \
+  https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.1
+mkdir -p /tmp/zlib-src
+tar -xzf /tmp/zlib-1.3.1.tar.gz -C /tmp/zlib-src --strip-components=1
+cmake -S /tmp/zlib-src -B /tmp/zlib-build -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/tmp/zlib-install -DBUILD_SHARED_LIBS=OFF
+cmake --build /tmp/zlib-build --parallel 2 && cmake --install /tmp/zlib-build
+curl -sL -o /tmp/libarchive-3.8.11.tar.gz \
+  https://codeload.github.com/libarchive/libarchive/tar.gz/refs/tags/v3.8.11
+mkdir -p /tmp/libarchive-src
+tar -xzf /tmp/libarchive-3.8.11.tar.gz -C /tmp/libarchive-src --strip-components=1
+cmake -S /tmp/libarchive-src -B /tmp/libarchive-build \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/tmp/libarchive-install -DBUILD_SHARED_LIBS=OFF \
+  -DZLIB_ROOT=/tmp/zlib-install -DZLIB_LIBRARY=/tmp/zlib-install/lib/libz.a \
+  -DZLIB_INCLUDE_DIR=/tmp/zlib-install/include -DENABLE_TEST=OFF \
+  -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF -DENABLE_OPENSSL=OFF \
+  -DENABLE_LZ4=OFF -DENABLE_LZO=OFF -DENABLE_ZSTD=OFF -DENABLE_BZip2=OFF \
+  -DENABLE_CNG=OFF -DENABLE_MBEDTLS=OFF -DENABLE_NETTLE=OFF \
+  -DENABLE_LIBB2=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF
+cmake --build /tmp/libarchive-build --parallel 2 && cmake --install /tmp/libarchive-build
+
+# 5. Project build + tests
 cmake -S /home/user/Files/linux -B /tmp/proto-build \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/tmp/qtwidgets-install
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH='/tmp/qtwidgets-install;/tmp/libarchive-install;/tmp/zlib-install'
 cmake --build /tmp/proto-build -j2
 ctest --test-dir /tmp/proto-build --output-on-failure
 ```

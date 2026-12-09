@@ -160,6 +160,18 @@ Launching handlers, app-picker UI, portals, MIME service installation, and any
 wiring into the prototype shell remain unimplemented and unverified; see
 `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`.
 
+## Module 6, slice 2 — Trash capability detection
+
+`src/integrations/trash_capability.{h,cpp}` inspects only caller-injected roots
+and synthetic storage facts. It reports existing home and per-mount layouts,
+permissions, sticky-bit/ownership diagnostics, missing-creation hints, and
+per-item storage warnings; it also validates a bounded `.trashinfo` companion.
+It does not create, move, restore or purge anything and is not wired into the
+shell or `trashItems()`. This is a snapshot, not proof that an operation will
+succeed. `desktop-trash` uses disposable fixtures only; specification ordering,
+security limits and verification gaps are in
+`docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`.
+
 ## Settings archive and import recovery (Module 5, slice 4)
 
 `src/settings/settings_archive.{h,cpp}` implements a bounded ZIP boundary using

@@ -96,6 +96,7 @@ files_enable_warnings(files-settings-core)
 # the host desktop configuration). Qt Core only.
 add_library(files-desktop-integrations STATIC
     src/integrations/mime_open_with.cpp
+    src/integrations/trash_capability.cpp
 )
 target_link_libraries(files-desktop-integrations PUBLIC Qt6::Core)
 target_include_directories(files-desktop-integrations PUBLIC src/integrations)
@@ -243,6 +244,12 @@ if(BUILD_TESTING)
     target_link_libraries(desktop-mime-test PRIVATE files-desktop-integrations)
     files_enable_warnings(desktop-mime-test)
     add_test(NAME desktop-mime COMMAND desktop-mime-test)
+
+    # Read-only Trash detection against injected disposable roots and mount facts.
+    add_executable(desktop-trash-test tests/trash_capability_test.cpp)
+    target_link_libraries(desktop-trash-test PRIVATE files-desktop-integrations)
+    files_enable_warnings(desktop-trash-test)
+    add_test(NAME desktop-trash COMMAND desktop-trash-test)
 
     # A statically built Qt resolves platform plugins at build time; link the
     # offscreen plugin explicitly when the Qt we found is static (recipe in

@@ -23,6 +23,7 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
    - [`docs/OMARCHY-SETTINGS-INVENTORY.md`](docs/OMARCHY-SETTINGS-INVENTORY.md) — Module 5 slice 1: source-verified settings catalog and Linux storage/schema/recovery contract.
    - [`docs/OMARCHY-SETTINGS-STORE-SLICE.md`](docs/OMARCHY-SETTINGS-STORE-SLICE.md) — Module 5 slice 2: `linux/src/settings/` roots, raw-preserving flat JSON, and the locked/atomic/recoverable `SettingsStore` (headless `settings-store` test).
    - [`docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`](docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md) — Module 5 slice 3: layout/tag/favorite/action adapters, `SortOptionsSnapshot`, hidden-item boundary, fixture-only tests, and the SettingsStore audit addendum.
+   - [`docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`](docs/OMARCHY-MIME-OPEN-WITH-SLICE.md) — Module 6 slice 1: headless MIME/open-with capability detection (injected-path `xdg-mime`/`gio` probing; default-handler resolution from synthetic `mimeapps.list` and desktop-entry roots; never launches handlers, never installs).
 
 ## Repository-wide rules
 

@@ -27,12 +27,11 @@ Work one bounded slice at a time within the modules below. Dependencies and acce
 7. **Presentation modules.** Recreate the current shell and views using the selected architecture. Work screen/control/interaction slice by slice. Compare the Linux implementation with the reference after each slice; preserve all features, states, and access paths.
 8. **Hardening and release.** Validate keyboard and accessibility behavior, localization, resizing/scaling, performance, data safety, packaging, clean installation, launch/update/uninstall behavior, and required permissions on Omarchy.
 
-**Current continuation point (2026-12-09):** Module 5 slices 1–4 have
-implementation reports; slice 4 adds bounded ZIP import/export and a durable
-roll-forward coordinator. Verify its current-session build/test evidence in
-`docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md`. Archive recovery remains a headless
-API and is not wired into the prototype shell; selected theme-asset installation
-is not implemented. Do not skip ahead to settings UI work.
+**Current continuation point (2026-12-09):** Module 6 slice 1 (headless
+MIME/open-with capability detection) is implemented in
+`docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`. Archive recovery remains a headless API
+and is not wired into the prototype shell; selected theme-asset installation is
+not implemented. Do not skip ahead to settings or Module 7 UI work.
 
 ## Current stage
 
@@ -43,7 +42,7 @@ is not implemented. Do not skip ahead to settings UI work.
 | 3. Core behavior | In progress — name/Size/Date ordering and classification are done; Module 5 slice 3 now supplies the typed `SortOptions` snapshot, proxy inputs for sort direction and folder/file priority, and hidden-item filtering. Group-by rendering and Type-column parity remain (Type depends on Module 6 MIME/archive classification) | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` |
 | 4. Filesystem foundation | Done (slices 1–4) — Linux path semantics, entry metadata, enumeration with structured errors, safe file operations (copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment), inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery, and `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` wired into `linux/src/main.cpp` replacing `QFileSystemModel` (udisks2 hotplug/mount/eject remain Module 6) | `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`, `docs/OMARCHY-FS-WIRING-SLICE.md` |
 | 5. Settings and persistence | Persistence slices 1–4 implemented: source-verified inventory/schema; `SettingsStore`; typed adapters; bounded ZIP import/export, legacy mappings, and durable multi-file roll-forward/recovery. Recovery is not called by the prototype shell; selected theme-asset installation remains open. No Settings UI or shell preference wiring has been added. | `docs/OMARCHY-SETTINGS-INVENTORY.md`, `docs/OMARCHY-SETTINGS-STORE-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`, `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` |
-| 6. Desktop integrations | Not started | — |
+| 6. Desktop integrations | In progress — slice 1 complete: headless MIME/open-with capability detection (`xdg-mime`/`gio` probing against injected search paths; default-handler resolution from synthetic `mimeapps.list` and desktop-entry roots; structured results, no handler launching, no shell wiring) | `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md` |
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, now backed by `src/fs/` + `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` inside a disposable `QTemporaryDir` sandbox) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
@@ -57,20 +56,14 @@ Completed bounded slices and their verification/step-0 review records:
 - **Module 5, slice 2 (Qt Core settings store):** `docs/OMARCHY-SETTINGS-STORE-SLICE.md` (`linux/src/settings/`: `SettingsRoots` with fail-closed XDG resolution, `FlatJsonObject`/`JsonToken` raw-preserving JSON, `SettingsStore` with typed defaults, mismatch preservation, opaque enum integers, bounded `QLockFile` merge-under-lock, `O_EXCL|O_NOFOLLOW` temp + `fsync` + `rename` + directory `fsync`, timestamped corrupt/`pre-v1` backups, read-only on newer schema or failed backup, injectable failure stages; headless `settings-store` CTest target; Step 0 re-verified the 180-key inventory).
 - **Module 5, slice 3 (preference adapters):** `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` (`layout_preferences.json` path + verified device/inode lookup, unknown-preserving column migration, `filetags.json` definitions, descriptor-based `user.files.tags` xattrs with XDG data fallback, ordered/missing-path-safe favorites, action/toolbar/context-menu adapters, `SortOptionsSnapshot`, and hidden-item roles/filtering; 7 fixture-only test groups. Step 0 audit hardened non-following store reads/replacements and rejects non-regular settings paths).
 - **Module 5, slice 4 (migration/archive hardening):** `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` (libarchive-based bounded ZIP reader/writer; v1 SHA-256 manifest and strict Windows legacy allowlist; raw-preserving settings/tag/layout mappings; pinned folders and explicitly selected theme export; Config backups + durable transactions journal + deterministic SettingsStore merge/roll-forward recovery; headless fixture tests. Theme asset installation and shell startup recovery remain open.)
+- **Module 6, slice 1 (MIME/open-with capability detection):** `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md` (headless `files-desktop-integrations`: injected-path `xdg-mime`/`gio` probing without invoking them; RFC 2045-validated MIME types; strict desktop-id grammar with `realpath` containment for symlinked entries; synthetic `mimeapps.list`/desktop-entry resolution — Default Applications with `[Added Associations]` fallback filtered by `[Removed Associations]`; structured results distinguishing invalid type, no configuration, unknown type, missing handler, and resolved handler; no handler is launched, nothing is installed, no real `$HOME`/XDG/PATH/host configuration is consulted; headless `desktop-mime` CTest target.)
 
-**Next bounded task:** prepare a Module 6 desktop-integration slice after
-reviewing architecture decision §5 and its dependency fallbacks. Module 5 now
-has the headless archive/import/export and recovery boundary in
-`docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md`. Startup recovery is not yet called by
-the prototype shell, selected-theme-asset installation is not implemented, and
-settings UI remains Module 7. The `SortOptions` input boundary is already
-unblocked; actual group-by presentation remains later core/presentation work.
-Keep Module 6 separate and leave `src/` untouched.
+**Next bounded task:** Module 6, slice 2 — scope a subsequent Module 6 detect/fallback contract (Trash spec, portals, or thumbnails — pick one in the slice prompt, keeping the injected-roots pattern and the no-launch/no-install boundary). Module 6 slice 1 (MIME/open-with capability detection) is implemented in `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`. Module 5 retains its headless archive/import/export and recovery boundary in `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md`. Startup recovery is not yet called by the prototype shell, and selected-theme-asset installation is not implemented; settings UI remains Module 7 work. The `SortOptions` input boundary is already unblocked; actual group-by presentation remains later core/presentation work. Keep Module 6 separate and leave `src/` untouched.
 
 ## Remaining work (estimate)
 
-**Snapshot: 2026-12-09, after Module 5 slice 4.** Twelve bounded slices are
-complete and approximately **23–34 remain** (about **66–74%** of the estimated
+**Snapshot: 2026-12-09, after Module 6 slice 1.** Thirteen bounded slices are
+complete and approximately **22–33 remain** (about **63–72%** of the estimated
 slice count). This is an effort-range estimate, not a schedule.
 
 There is no committed timeline. Every user-facing slice still owes a parity
@@ -78,7 +71,7 @@ gate requiring Windows captures that this sandbox cannot produce. Counts are
 of **bounded slices**, sized like the ones completed so far (one layer or one
 screen/interaction area per slice, each with tests, a slice doc, and its own
 verification run). The reference is ~149k lines of C# and 138 XAML files; the
-prototype is ~9.5k lines of C++ src plus ~7.3k lines of tests, so the shape of
+prototype is ~10.2k lines of C++ src plus ~8.1k lines of tests, so the shape of
 the work ahead is much larger than the work done.
 
 | Module | Slices left (est.) | What is left | Notes |
@@ -86,7 +79,7 @@ the work ahead is much larger than the work done.
 | 3. Core behavior | 1–2 | Group-by presentation/helper and Type-column ordering | The basic `SortOptions` snapshot, sort-key selection, folder/file priority flags, and hidden-item filter boundary are in slice 3; Type ordering still depends on Module 6 |
 | 4. Filesystem foundation | 0 | Complete (slices 1–4 done and wired into the prototype shell) | udisks2-style hotplug/mount/eject and background off-UI-thread enumeration belong to Modules 6/8 |
 | 5. Settings and persistence | 0 | Complete for this bounded persistence milestone; shell startup recovery and theme-asset installation remain intentionally unwired/open | Slices 1–4 (inventory, Qt Core store, adapters, archive/import hardening) are implemented; see the slice-4 verification record for the native no-ICU exception and ICU/sanitizer results |
-| 6. Desktop integrations | 6–8 | Trash spec, MIME/open-with, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | Each service needs its own detect/fallback contract (§5 of the architecture doc) |
+| 6. Desktop integrations | 5–7 | Trash spec, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | MIME/open-with capability detection done in slice 1; each remaining service needs its own detect/fallback contract (§5 of the architecture doc) |
 | 7. Presentation modules | 12–18 | Shell chrome (toolbar, breadcrumbs, command palette), 4 layouts (Details/Grid/Cards/Column), dual-pane, sidebar sections, panes (info/preview/shelf), home widgets (5), 12 settings pages, 11 properties pages, 16 dialogs, 174 actions + keybindings, theming, localization (49 locales), accessibility | The largest module by far; every slice needs the Windows parity gate |
 | 8. Hardening and release | 4–6 | Keyboard/AT-SPI audit, scaling/localization pass, performance at 10k+ items, packaging, install/update/uninstall, clean-room Omarchy test | Cannot start meaningfully before 5–7 |
 | Cross-cutting | ongoing | ICU/locale verification, non-UTF-8 names, Wayland/Omarchy execution of every deferred check | User-deferred until after the migration |
@@ -95,18 +88,18 @@ the work ahead is much larger than the work done.
 
 | | Slices |
 |---|---|
-| **Completed** | **12** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 4) |
-| **Remaining** | **~23–34** |
+| **Completed** | **13** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 4, Module 6: 1) |
+| **Remaining** | **~22–33** |
 | — engineering | ~14–21 |
 | — verification / hardening | ~9–13 |
 | **Total scope** | **~35–46** |
 
 By module, the remaining slices are Module 3: 1–2, Module 4: 0, Module 5: 0,
-Module 6: 6–8, Module 7: 12–18, Module 8: 4–6.
+Module 6: 5–7, Module 7: 12–18, Module 8: 4–6.
 
-**Roughly 26–34% of the slice work is done, but only a small fraction of the
+**Roughly 28–37% of the slice work is done, but only a small fraction of the
 *line* work:** the reference is ~149k lines of C# and 138 XAML files, and the
-prototype is ~9.5k lines of C++ src plus ~7.3k lines of tests. The foundation
+prototype is ~10.2k lines of C++ src plus ~8.1k lines of tests. The foundation
 layers are the cheap, highly testable third of the migration; the presentation
 and integration modules (Modules 6–7, ~18–26 slices of the remainder) are the
 bulk of the effort and are the ones that cannot be *verified* in a sandbox.

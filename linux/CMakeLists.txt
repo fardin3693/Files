@@ -89,6 +89,18 @@ target_link_libraries(files-settings-core PUBLIC Qt6::Core LibArchive::LibArchiv
 target_include_directories(files-settings-core PUBLIC src)
 files_enable_warnings(files-settings-core)
 
+# Module 6, slice 1: headless MIME/open-with capability detection. Probes
+# xdg-mime/gio against caller-injected executable search paths (never runs
+# them) and resolves default handlers from caller-injected synthetic
+# mimeapps.list files and desktop-entry roots (never touches $HOME, XDG_*, or
+# the host desktop configuration). Qt Core only.
+add_library(files-desktop-integrations STATIC
+    src/integrations/mime_open_with.cpp
+)
+target_link_libraries(files-desktop-integrations PUBLIC Qt6::Core)
+target_include_directories(files-desktop-integrations PUBLIC src/integrations)
+files_enable_warnings(files-desktop-integrations)
+
 add_executable(files-linux-prototype
     src/main.cpp
 )
@@ -223,6 +235,14 @@ if(BUILD_TESTING)
     target_link_libraries(settings-archive-test PRIVATE files-settings-core)
     files_enable_warnings(settings-archive-test)
     add_test(NAME settings-archive COMMAND settings-archive-test)
+
+    # Module 6, slice 1: MIME/open-with capability detection. Headless
+    # QCoreApplication; every fixture is a disposable QTemporaryDir, nothing
+    # is executed or installed, and no real HOME/XDG/PATH is consulted.
+    add_executable(desktop-mime-test tests/mime_open_with_test.cpp)
+    target_link_libraries(desktop-mime-test PRIVATE files-desktop-integrations)
+    files_enable_warnings(desktop-mime-test)
+    add_test(NAME desktop-mime COMMAND desktop-mime-test)
 
     # A statically built Qt resolves platform plugins at build time; link the
     # offscreen plugin explicitly when the Qt we found is static (recipe in

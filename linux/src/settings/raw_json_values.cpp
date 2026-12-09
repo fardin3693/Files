@@ -121,12 +121,14 @@ JsonToken makeArrayToken(const QVector<JsonToken> &elements)
 
 FlatJsonObject objectValue(const JsonToken &object, bool *ok)
 {
-    *ok = false;
+    if (ok)
+        *ok = false;
     if (object.kind != JsonKind::Object)
         return FlatJsonObject();
     FlatJsonError error;
     FlatJsonObject result = FlatJsonObject::parse(object.raw, &error);
-    *ok = !error.isError();
+    if (ok)
+        *ok = !error.isError();
     return result;
 }
 

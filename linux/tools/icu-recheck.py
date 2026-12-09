@@ -18,7 +18,8 @@
 #      pip download --no-deps -d /tmp/pyside PySide6-Essentials==6.5.3
 #      cd /tmp/pyside && python3 -m zipfile -e PySide6_Essentials-*.whl extracted
 #
-# Usage: python3 linux/tools/icu-recheck.py [--qt PREFIX] [--wheel DIR] [-k PATTERN]
+# Usage: python3 linux/tools/icu-recheck.py [--qt PREFIX] [--wheel DIR]
+#        [--libarchive-prefix PREFIX] [--zlib-prefix PREFIX] [-k PATTERN]
 #
 # Exit code 0 only if every test binary builds and exits 0.
 #
@@ -186,6 +187,8 @@ def build(target, args, include_flags):
         libs += wheel_library(args.wheel, module)
     exe = os.path.join(out_dir, target["name"])
     cmd = ["g++", "-o", exe] + objects + ["-L" + args.wheel] + libs
+    cmd += ["-L" + args.libarchive_prefix + "/lib", "-larchive",
+            "-L" + args.zlib_prefix + "/lib", "-lz"]
     cmd += ["-L" + os.path.join(out_dir, "stubs")] + link_flags
     result = run(cmd)
     if result.returncode != 0:
@@ -201,6 +204,10 @@ def main():
     parser.add_argument("--wheel", default="/tmp/pyside/extracted/PySide6/Qt/lib",
                         help="ICU-enabled Qt library directory from the PySide6 wheel")
     parser.add_argument("--out", default="/tmp/icurun", help="build output directory")
+    parser.add_argument("--libarchive-prefix", default="/usr",
+                        help="prefix containing libarchive headers and library")
+    parser.add_argument("--zlib-prefix", default="/usr",
+                        help="prefix containing zlib headers and library")
     parser.add_argument("-k", dest="pattern", default="", help="only targets matching this substring")
     args = parser.parse_args()
 
@@ -218,6 +225,8 @@ def main():
         include_flags.append("-I" + os.path.join(args.qt, suffix))
     for directory in ("src/core", "src/fs", "src", "tests"):
         include_flags.append("-I" + os.path.join(LINUX, directory))
+    include_flags += ["-I" + os.path.join(args.libarchive_prefix, "include"),
+                      "-I" + os.path.join(args.zlib_prefix, "include")]
 
     with open(CMAKE, encoding="utf-8") as handle:
         definitions, order = parse_cmake(handle.read())

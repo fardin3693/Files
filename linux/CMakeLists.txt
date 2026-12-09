@@ -12,6 +12,17 @@ set(CMAKE_AUTOMOC ON)
 # QFile::moveToTrash is available from Qt 6.3. If the platform trash backend
 # is unavailable at runtime, the app reports failure and never deletes instead.
 find_package(Qt6 6.3 REQUIRED COMPONENTS Widgets)
+# libarchive is used for ZIP parsing/writing rather than Qt private APIs or
+# custom DEFLATE code. It exposes a public C API; review distribution and
+# per-file licensing notices when packaging.
+find_package(LibArchive 3.4 REQUIRED)
+find_package(ZLIB REQUIRED)
+if(NOT TARGET LibArchive::LibArchive)
+    add_library(LibArchive::LibArchive UNKNOWN IMPORTED)
+    set_target_properties(LibArchive::LibArchive PROPERTIES
+        IMPORTED_LOCATION "${LibArchive_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${LibArchive_INCLUDE_DIRS}")
+endif()
 
 # Every target builds with the full warning set; the acceptance bar for this
 # project is "configures and builds with -Wall -Wextra -Wpedantic and no
@@ -71,8 +82,10 @@ add_library(files-settings-core STATIC
     src/settings/raw_json_values.cpp
     src/settings/settings_store.cpp
     src/settings/preference_adapters.cpp
+    src/settings/settings_archive.cpp
+    src/settings/settings_archive_import.cpp
 )
-target_link_libraries(files-settings-core PUBLIC Qt6::Core)
+target_link_libraries(files-settings-core PUBLIC Qt6::Core LibArchive::LibArchive ZLIB::ZLIB)
 target_include_directories(files-settings-core PUBLIC src)
 files_enable_warnings(files-settings-core)
 
@@ -202,6 +215,14 @@ if(BUILD_TESTING)
     target_include_directories(settings-adapters-test PRIVATE tests)
     files_enable_warnings(settings-adapters-test)
     add_test(NAME settings-adapters COMMAND settings-adapters-test)
+
+    # Module 5, slice 4 archive boundary. ZIPs are synthesized entirely in
+    # memory; JSON and migration inputs are synthetic and stores use disposable
+    # injected QTemporaryDir roots only.
+    add_executable(settings-archive-test tests/settings_archive_test.cpp)
+    target_link_libraries(settings-archive-test PRIVATE files-settings-core)
+    files_enable_warnings(settings-archive-test)
+    add_test(NAME settings-archive COMMAND settings-archive-test)
 
     # A statically built Qt resolves platform plugins at build time; link the
     # offscreen plugin explicitly when the Qt we found is static (recipe in

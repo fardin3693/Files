@@ -311,6 +311,8 @@ remains unverified.
 - The project and all **16** test executables compiled with
   `-Wall -Wextra -Wpedantic` using static Qt 6.5.3. The new
   `desktop-thumbnail` test passed ASan + UBSan + LSan; Qt was not instrumented.
+  MIME desktop-entry containment has a confirmed intermediate-symlink escape;
+  it is the next slice and must not be relied on by any launcher.
 - Fixture-safe filtered CTest: **11/12** native, the known static no-ICU
   `name-comparison` failure; **12/12** ICU re-check, one existing `chown` skip.
   Four unsafe legacy targets were excluded; this is not a full-suite pass.
@@ -375,11 +377,11 @@ cmake --build linux/build -j
 ctest --test-dir linux/build --output-on-failure
 ```
 
-`deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
-`fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`,
-`settings-adapters`, and `desktop-mime` need no display: they use
-`QCoreApplication`, in-memory models, synthetic environments/hooks, and
-disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use
+`deterministic-order`, `name-comparison`, `name-order-proxy`, `sort-parity`,
+`fs-foundation`, `fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`,
+`settings-adapters`, `settings-archive`, `desktop-mime`, `desktop-trash`, and
+`desktop-thumbnail` need no display: they use `QCoreApplication`, in-memory
+models, synthetic environments/hooks, and disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use
 `QApplication` offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run
 may point at a real home directory or real user Trash.
 

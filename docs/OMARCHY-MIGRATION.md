@@ -29,10 +29,12 @@ Work one bounded slice at a time within the modules below. Dependencies and acce
 
 **Current continuation point (2026-12-09):** Module 6 slices 1–3 provide
 headless MIME/open-with, Trash and thumbnail capability boundaries. PR #18 is
-merged; slice 3 is advisory and unwired. A confirmed intermediate-symlink
-escape in MIME desktop-entry lookup blocks future security-sensitive consumers;
-see `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md`. Archive recovery remains
-unwired and theme-asset installation is not implemented. No Module 7 UI was added.
+merged and slice 3 is under review in PR #19; both are advisory and unwired. A
+confirmed intermediate-symlink escape in MIME desktop-entry lookup blocks future
+security-sensitive consumers; fixing it is the next bounded slice (see the
+handoff and `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md`). Archive recovery
+remains unwired and theme-asset installation is not implemented. No Module 7 UI
+was added.
 
 ## Current stage
 
@@ -57,7 +59,7 @@ Completed bounded slices and their verification/step-0 review records:
 - **Module 5, slice 2 (Qt Core settings store):** `docs/OMARCHY-SETTINGS-STORE-SLICE.md` (`linux/src/settings/`: `SettingsRoots` with fail-closed XDG resolution, `FlatJsonObject`/`JsonToken` raw-preserving JSON, `SettingsStore` with typed defaults, mismatch preservation, opaque enum integers, bounded `QLockFile` merge-under-lock, `O_EXCL|O_NOFOLLOW` temp + `fsync` + `rename` + directory `fsync`, timestamped corrupt/`pre-v1` backups, read-only on newer schema or failed backup, injectable failure stages; headless `settings-store` CTest target; Step 0 re-verified the 180-key inventory).
 - **Module 5, slice 3 (preference adapters):** `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` (`layout_preferences.json` path + verified device/inode lookup, unknown-preserving column migration, `filetags.json` definitions, descriptor-based `user.files.tags` xattrs with XDG data fallback, ordered/missing-path-safe favorites, action/toolbar/context-menu adapters, `SortOptionsSnapshot`, and hidden-item roles/filtering; 7 fixture-only test groups. Step 0 audit hardened non-following store reads/replacements and rejects non-regular settings paths).
 - **Module 5, slice 4 (migration/archive hardening):** `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` (libarchive-based bounded ZIP reader/writer; v1 SHA-256 manifest and strict Windows legacy allowlist; raw-preserving settings/tag/layout mappings; pinned folders and explicitly selected theme export; Config backups + durable transactions journal + deterministic SettingsStore merge/roll-forward recovery; headless fixture tests. Theme asset installation and shell startup recovery remain open.)
-- **Module 6, slice 1 (MIME/open-with capability detection):** `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md` (headless `files-desktop-integrations`: injected-path `xdg-mime`/`gio` probing without invoking them; RFC 2045-validated MIME types; strict desktop-id grammar with `realpath` containment for symlinked entries; synthetic `mimeapps.list`/desktop-entry resolution — Default Applications with `[Added Associations]` fallback filtered by `[Removed Associations]`; structured results distinguishing invalid type, no configuration, unknown type, missing handler, and resolved handler; no handler is launched, nothing is installed, no real `$HOME`/XDG/PATH/host configuration is consulted; headless `desktop-mime` CTest target.)
+- **Module 6, slice 1 (MIME/open-with capability detection):** `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md` (headless `files-desktop-integrations`: injected-path `xdg-mime`/`gio` probing without invoking them; RFC 2045-validated MIME types; strict desktop-id grammar (final-symlink `realpath` check only — intermediate components can escape an injected root; containment remediation is the next slice); synthetic `mimeapps.list`/desktop-entry resolution — Default Applications with `[Added Associations]` fallback filtered by `[Removed Associations]`; structured results distinguishing invalid type, no configuration, unknown type, missing handler, and resolved handler; no handler is launched, nothing is installed, no real `$HOME`/XDG/PATH/host configuration is consulted; headless `desktop-mime` CTest target.)
 
 - **Module 6, slice 2 (Trash capability detection):** `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` (injected roots and storage facts, read-only layout and `.trashinfo` inspection; no moves, UI, or shell integration).
 

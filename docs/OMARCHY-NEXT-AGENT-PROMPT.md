@@ -1,6 +1,7 @@
 # Handoff — next Omarchy migration agent
 
-> Updated: 2026-12-09, after Module 6 slice 4 (MIME containment) landed.
+> Updated: 2026-12-09, after Module 6 slice 4 (MIME containment) was
+> completed on this branch and pushed to PR #21.
 > **Next task:** Module 6, slice 5 — Trash operations/restore: turn the
 > read-only Trash capability detection into bounded, fixture-tested restore
 > and explicit purge operations against injected roots.
@@ -107,7 +108,9 @@ thumbnail, archive, git, release, or packaging work.
 - Historical reference (re-run, do not cite as current): native **11/12** with
   the known static no-ICU `name-comparison` failure; ICU **12/12** with one
   existing sandbox `chown` skip; four targets excluded; 16 test executables
-  with zero project warnings.
+  with zero project warnings. Your new test target will grow these
+  denominators — record both the pre-edit baseline and the post-change
+  numbers, with skips stated explicitly.
 - Run the modified/added C++ under **ASan + UBSan + LSan** with
   `-g -O1 -fno-omit-frame-pointer`, and report whether dependencies (static Qt)
   were instrumented. Compile with `-Wall -Wextra -Wpedantic`; no project

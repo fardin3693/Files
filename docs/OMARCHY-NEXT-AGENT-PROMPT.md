@@ -8,6 +8,9 @@
 > **Next task:** Module 6, slice 2 — Trash spec capability detection (freedesktop
 > Trash availability/detection only; no moving files to Trash, no UI). Do not add
 > launchers, portals, or Module 7/8 behavior.
+>
+> To use: paste everything under **Copy-ready instruction** into the next agent;
+> it is self-contained and does not need to be re-summarized.
 
 ## Copy-ready instruction
 
@@ -18,7 +21,7 @@ record unresolved assumptions instead of expanding scope. (If you find that a
 different Module 6 service is a better fit, record the substitution and its
 reason in the slice doc, but complete exactly one service.)
 
-### Mandatory guardrails
+**Mandatory guardrails**
 
 - Work only on the current branch named in the latest Arena branch note. Never
   switch, create, rename, or push another branch. Commit and push only the
@@ -37,7 +40,7 @@ reason in the slice doc, but complete exactly one service.)
 - Preserve existing behavior unless source evidence requires a documented
   difference. Do not claim desktop parity from headless tests.
 
-### Read before implementation
+**Read before implementation**
 
 1. `AGENTS.md` and the latest Arena branch/status note.
 2. `docs/OMARCHY-MIGRATION.md` for module state, estimate, and parity gate.
@@ -53,7 +56,7 @@ reason in the slice doc, but complete exactly one service.)
    existing `trashItems()` freedesktop-Trash pre-validation behavior this slice
    must describe, not duplicate or alter.
 
-### Step 0 — audit and verification gate
+**Step 0 — audit and verification gate**
 
 - Confirm the current branch, working tree, baseline commit, and any existing
   PR. Review the relevant reference behavior and the current Linux architecture
@@ -71,7 +74,7 @@ reason in the slice doc, but complete exactly one service.)
 - Check `git diff <base> -- src/` is empty and verify `linux/src/main.cpp` has
   not changed. Use only the synthetic/disposable test roots specified above.
 
-### Bounded implementation scope
+**Bounded implementation scope**
 
 Create a small headless C++17/Qt Core capability boundary for the freedesktop
 Trash specification that:
@@ -92,6 +95,8 @@ Trash specification that:
   boundaries and never execute content. Avoid adding dependencies unless their
   maintenance, license, API/security posture, and build impact are documented.
 
+**Tests**
+
 Fixture-only tests should cover usable/missing/unwritable synthetic Trash
 roots, `.trashinfo`-style round-trip fixtures (written and read back by the
 test, never by the module), per-mount candidate diagnostics, and useful
@@ -100,7 +105,7 @@ parsing boundaries. Register the target with CTest and keep it headless. Do
 not add private Qt APIs or shell-command execution, and do not claim Trash
 works on any real system.
 
-### Deliverables and completion criteria
+**Deliverables and completion criteria**
 
 - The focused detection service and headless fixture tests compile with no new
   project warnings and pass under the required sanitizer configuration.
@@ -130,10 +135,11 @@ works on any real system.
   `xdg-mime`/`gio` probing (never invoked), RFC 2045 MIME validation, strict
   desktop-id grammar with realpath containment, synthetic `mimeapps.list`
   resolution with `[Added]` fallback and `[Removed]` filtering, structured
-  results, no handler launching, no install, no shell wiring. No Omarchy,
-  Hyprland, or Wayland runtime verification is claimed. At the time this
-  handoff was written, PR #16 carrying that slice was still open; do not
-  re-implement it.
+  results, no handler launching, no install, no shell wiring. Native CTest
+  was 13/14 with only the documented `-no-icu` `name-comparison` exception;
+  the ICU re-check was 14/14. No Omarchy, Hyprland, or Wayland runtime
+  verification is claimed. At the time this handoff was written, PR #16
+  carrying that slice was still open; do not re-implement it.
 - Module 7 remains a prototype shell. No Omarchy, Hyprland, or Wayland runtime
   verification is claimed.
 

@@ -23,7 +23,9 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
    - [`docs/OMARCHY-SETTINGS-INVENTORY.md`](docs/OMARCHY-SETTINGS-INVENTORY.md) — Module 5 slice 1: source-verified settings catalog and Linux storage/schema/recovery contract.
    - [`docs/OMARCHY-SETTINGS-STORE-SLICE.md`](docs/OMARCHY-SETTINGS-STORE-SLICE.md) — Module 5 slice 2: `linux/src/settings/` roots, raw-preserving flat JSON, and the locked/atomic/recoverable `SettingsStore` (headless `settings-store` test).
    - [`docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`](docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md) — Module 5 slice 3: layout/tag/favorite/action adapters, `SortOptionsSnapshot`, hidden-item boundary, fixture-only tests, and the SettingsStore audit addendum.
+   - [`docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md`](docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md) — Module 5 slice 4: bounded settings import/export and transaction recovery; shell recovery is unwired and theme-asset installation is not implemented.
    - [`docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`](docs/OMARCHY-MIME-OPEN-WITH-SLICE.md) — Module 6 slice 1: headless MIME/open-with capability detection (injected-path `xdg-mime`/`gio` probing; default-handler resolution from synthetic `mimeapps.list` and desktop-entry roots; never launches handlers, never installs).
+   - [`docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`](docs/OMARCHY-TRASH-CAPABILITY-SLICE.md) — Module 6 slice 2: injected, read-only Trash layout and companion-info inspection, with advisory per-item storage diagnostics; not wired to `trashItems()`.
 
 ## Repository-wide rules
 
@@ -74,10 +76,11 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
     A failing `statvfs` is per-mount structured data and never aborts the scan,
     and volume identity is `major:minor` + the mount root (bind duplicates
     collapse, btrfs subvolumes and subtree binds do not).
-  - Watch and statvfs tests use `QTemporaryDir` fixtures, synthetic mountinfo
-    strings, and raw-event injection; the only live access is a read-only
-    `/proc/self/mountinfo` read. Never mount, unmount, or write to a real
-    volume.
+  - Historical watch/mount tests use `QTemporaryDir` fixtures, synthetic
+    mountinfo strings, and raw-event injection, but also include live
+    `/proc/self/mountinfo` and root-capacity checks. Exclude those paths when
+    the current handoff requires fixture-only testing. Never mount, unmount, or
+    write to a real volume.
 
 ### Settings store invariants (`linux/src/settings/`)
 - Every `SettingsStore` takes constructor-injected `SettingsRoots`. Tests and the prototype use `explicitRoots()` with `QTemporaryDir` paths; `rootsFromEnvironment()` takes a `QProcessEnvironment` **value** (never an implicit `qgetenv`), fails closed on a set-but-relative `XDG_*_HOME` or an unusable `$HOME`, and never returns partial roots. Never construct a store on the real `$HOME`, `~/.config`, or an XDG directory in tests.
@@ -96,14 +99,15 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 - Caller-injected roots only — no implicit `$HOME`, `XDG_*`, `PATH`, or host desktop configuration is consulted (same boundary style as `SettingsRoots`). Tests use disposable `QTemporaryDir` fixtures and synthetic configuration; nothing real is read or modified.
 - Desktop file IDs follow the strict `[A-Za-z0-9._-]` component grammar with no `.`/`..`/absolute paths; a symlinked `.desktop` entry must `realpath()` into the same root or it is rejected (`EscapedRoot`). MIME types are RFC 2045 `tchar`-validated and lowercased. Files are size-capped and opened `O_RDONLY|O_NOFOLLOW` with an `fstat` re-check.
 - `[Default Applications]` wins with `[Added Associations]` fallback, filtered by per-type `[Removed Associations]`; `Hidden=true` means uninstalled; duplicates are first-wins with diagnostics; malformed lines never abort parsing. `installHint` strings are inert advisory text, never executed.
+- Trash capability inspection takes injected roots and storage facts, makes no writes and never calls `trashItems()`. `Available` describes the existing layout, not authorization or a guarantee of a successful operation. Shared `.Trash/$uid` precedes `.Trash-$uid` for per-mount candidates; returned `.trashinfo` paths are display data, never restore authorization.
 
 ### Testing & safety
-- Test **only** against in-memory models, synthetic fixtures, or disposable `QTemporaryDir` fixtures (`/tmp`, `/dev/shm`). Never point tests or prototype runs at a real user/home directory, real `XDG_CONFIG_HOME` / `XDG_DATA_HOME`, or real system Trash.
+- Test **only** against in-memory models, synthetic fixtures, or disposable `QTemporaryDir` fixtures. Never point tests or prototype runs at a real user/home directory, real `XDG_CONFIG_HOME` / `XDG_DATA_HOME`, or real system Trash. Some historical tests use `/dev/shm` or inspect live mounts; when the current handoff forbids that access, exclude or safely adapt those paths rather than relaxing the handoff.
 - Register every Qt test target with CTest in `linux/CMakeLists.txt` and keep it headless (`QCoreApplication`, or `QT_QPA_PLATFORM=offscreen` for widget tests). Keep `linux/CMakeLists.txt` `add_library`/`add_executable`/`target_link_libraries` declarations straightforward so `linux/tools/icu-recheck.py` resolves and builds every test target without editing that script.
 
 ## Sandbox verification environment
 
 - The base sandbox image has no Qt6, CMake, ICU headers, Hyprland, or Wayland session, and `/tmp` does **not** persist across sessions. Rebuild the `/tmp` toolchain every session (`docs/OMARCHY-NAME-SORT-SLICE.md` §"Reproducing the verification environment") and re-run all checks rather than citing prior session output.
-- Static `-no-icu` Qt 6.5.3 currently runs **13/14** CTest targets; only `name-comparison` aborts on POSIX case-insensitive collation. Treat this as the documented toolchain limitation, not a full-suite pass. The ICU-enabled re-check via `python3 linux/tools/icu-recheck.py` against the extracted `PySide6-Essentials==6.5.3` wheel runtime currently passes **14/14**. These counts are a dated baseline; rerun and report actual results after adding/changing tests. The filesystem foundation's ownership test reports its documented sandbox `chown` skip and exits successfully. New CTest targets in `linux/CMakeLists.txt` are picked up automatically.
-- New settings persistence/archive C++ and new Module 6 integration C++ must also be exercised with ASan + UBSan + LSan. The current targets are `settings-store-test` (14 groups), `settings-adapters-test` (7 groups), `settings-archive-test` (12 groups), and `desktop-mime-test` (6 groups); follow the sanitizer recipe in `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` and record actual results.
+- The latest slice (2026-12-09) built all 15 test executables without project warnings. Under that slice's stricter fixture-only safety boundary, filtered static no-ICU CTest passed **10/11**, with only the known `name-comparison` POSIX collation failure; the filtered ICU-enabled re-check passed **11/11**, with an existing sandbox `chown` skip. Four legacy targets were excluded: `fs-operations`, `fs-mounts`, `fs-wiring`, and `fs-watcher`. These are **not full-suite results**; the earlier full 13/14 native and 14/14 ICU results predate the Trash target. Rerun applicable checks and report actual counts rather than assuming either baseline; see `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`.
+- New settings persistence/archive C++ and new Module 6 integration C++ must be exercised with ASan + UBSan + LSan. Prior sanitized targets include `settings-store-test`, `settings-adapters-test`, `settings-archive-test`, `desktop-mime-test`, and `desktop-trash-test`; follow the slice recipes and record actual results and instrumentation limitations.
 - Desktop/Wayland/Omarchy verification is deferred by user instruction until after the full migration. State unverified items plainly in every slice doc and never present a partial migration as feature-complete.

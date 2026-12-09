@@ -126,6 +126,40 @@ Archive import/export, Windows path translation, one-click migration, and
 transaction journaling are implemented in Module 5 slice 4. Settings pages
 remain Module 7 work.
 
+## Module 6, slice 1 — MIME/open-with capability detection
+
+`src/integrations/` (`files-desktop-integrations`, Qt Core + POSIX only, no
+new dependencies) contains a headless detection boundary for the freedesktop
+open-with machinery:
+
+- `mime_open_with.{h,cpp}` — `probeDesktopTools()` searches caller-injected
+  absolute directories for `xdg-mime` and `gio` (regular file, execute bit,
+  `access(X_OK)`; first root wins; nothing is invoked or installed).
+  `resolveDefaultHandler()` reads only caller-injected synthetic
+  `mimeapps.list` files (precedence order) and desktop-entry roots to resolve
+  a default handler: RFC 2045-validated, lowercased MIME types; strict
+  desktop-id grammar (`[A-Za-z0-9._-]` components, no `.`/`..`, `.desktop`
+  suffix) plus `realpath()` containment for symlinked entries;
+  `[Default Applications]` with `[Added Associations]` fallback filtered by
+  per-type `[Removed Associations]`; `Hidden=true` treated as uninstalled;
+  first-wins duplicates; malformed lines skipped with diagnostics; explicit
+  empty default lists fall through. Structured results distinguish
+  `InvalidMimeType`, `NoAssociationFiles`, `UnknownMimeType`,
+  `MissingHandler`, and `Resolved`; `Resolved` carries the validated
+  desktop-entry record (id, path, Name, raw `Exec`/`TryExec`/`Icon` — field
+  codes are never expanded and nothing is ever executed or installed).
+- `tests/mime_open_with_test.cpp` (`desktop-mime`) — six headless groups on
+  disposable `QTemporaryDir` fixtures: MIME/desktop-id validation, tool
+  probing, desktop-entry parsing (including symlink-escape rejection),
+  association resolution (precedence, duplicates, fallbacks, removals,
+  malformed lines, unknown/missing/no-configuration kinds), and the
+  structured-result contract. No real `$HOME`/XDG/PATH/host configuration is
+  consulted; nothing is launched.
+
+Launching handlers, app-picker UI, portals, MIME service installation, and any
+wiring into the prototype shell remain unimplemented and unverified; see
+`docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`.
+
 ## Settings archive and import recovery (Module 5, slice 4)
 
 `src/settings/settings_archive.{h,cpp}` implements a bounded ZIP boundary using
@@ -250,14 +284,15 @@ remains unverified.
 
 ## Current verification status
 
-- Build: **the prototype and all 13 test executables compile with no warnings**
+- Build: **the prototype and all 14 test executables compile with no warnings**
   (`-Wall -Wextra -Wpedantic`) against Qt 6.5.3 built from the pinned `qtbase`
   tag inside the sandbox. Settings-store (14 groups), settings-adapters (7
-  groups), and settings-archive (12 groups) passed ASan + UBSan + LSan; see
-  `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for commands and exact results.
-- Tests: **12/13** CTest targets pass with the static `-no-icu` build. The sole
+  groups), settings-archive (12 groups), and desktop-mime (6 groups) passed
+  ASan + UBSan + LSan; see `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for commands
+  and exact results.
+- Tests: **13/14** CTest targets pass with the static `-no-icu` build. The sole
   failure is `name-comparison`, because POSIX collation in this Qt build does
-  not support case-insensitive comparison (`A`/`a`). All **13/13** pass when
+  not support case-insensitive comparison (`A`/`a`). All **14/14** pass when
   re-linked against the ICU-enabled Qt 6.5.3 runtime
   (`PySide6-Essentials==6.5.3` wheel; recipe in
   `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's ownership
@@ -321,12 +356,12 @@ ctest --test-dir linux/build --output-on-failure
 ```
 
 `deterministic-order`, `name-order-proxy`, `sort-parity`, `fs-foundation`,
-`fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`, and
-`settings-adapters` need no display: they use `QCoreApplication`, in-memory
-models, synthetic environments/hooks, and disposable `QTemporaryDir` fixtures.
-`sort-parity-view` and `fs-wiring` use `QApplication` offscreen
-(`QT_QPA_PLATFORM=offscreen`). No test or manual run may point at a real home
-directory or real user Trash.
+`fs-operations`, `fs-watcher`, `fs-mounts`, `settings-store`,
+`settings-adapters`, and `desktop-mime` need no display: they use
+`QCoreApplication`, in-memory models, synthetic environments/hooks, and
+disposable `QTemporaryDir` fixtures. `sort-parity-view` and `fs-wiring` use
+`QApplication` offscreen (`QT_QPA_PLATFORM=offscreen`). No test or manual run
+may point at a real home directory or real user Trash.
 
 For the ICU-enabled re-check (a `-no-icu` Qt cannot do case-insensitive
 collation), use the checked-in helper rather than rebuilding the procedure by

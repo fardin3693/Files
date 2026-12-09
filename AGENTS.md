@@ -8,7 +8,7 @@ Treat `src/` as the behavioral and visual specification. Preserve its screens, i
 
 ## Start here
 
-1. [`docs/OMARCHY-NEXT-AGENT-PROMPT.md`](docs/OMARCHY-NEXT-AGENT-PROMPT.md) — **continuation entry point**: current status, environment rebuild recipe, Step 0 review gate, definition of done, and the next bounded task.
+1. [`docs/OMARCHY-NEXT-AGENT-PROMPT.md`](docs/OMARCHY-NEXT-AGENT-PROMPT.md) — **continuation entry point**: current handoff, next bounded task, Step 0 gate, and definition of done. The canonical Qt/toolchain recipe is in `docs/OMARCHY-NAME-SORT-SLICE.md` so it is maintained in one place.
 2. [`docs/OMARCHY-MIGRATION.md`](docs/OMARCHY-MIGRATION.md) — 8-module migration plan, UI/UX parity gate, current stage, and remaining-work estimate.
 3. [`linux/README.md`](linux/README.md) — prototype scope, sandbox safety boundary, build/test commands, and verification status.
 4. Module documents (read the relevant ones before coding):

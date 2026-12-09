@@ -16,9 +16,9 @@ Support for other distributions, desktop environments, X11, or architectures is 
 
 ## Modular sequence
 
-Work one bounded module at a time. Dependencies and acceptance criteria must be explicit; modules can run in parallel only when their boundaries and ownership do not overlap.
+Work one bounded slice at a time within the modules below. Dependencies and acceptance criteria must be explicit; modules can run in parallel only when their boundaries and ownership do not overlap.
 
-1. **Baseline inventory — first task.** Catalog screens, controls, features, user workflows, shortcuts, settings and defaults, themes, localization, data formats, and Windows-specific dependencies. Capture reproducible reference screenshots and interaction states at known window size, scale, theme, and locale. Create a parity/acceptance checklist. This is documentation and inspection only; do not change app UI or behavior.
+1. **Baseline inventory — complete.** Catalog screens, controls, features, user workflows, shortcuts, settings and defaults, themes, localization, data formats, and Windows-specific dependencies. Capture reproducible reference screenshots and interaction states at known window size, scale, theme, and locale. Create a parity/acceptance checklist. This was documentation and inspection only; do not change app UI or behavior.
 2. **Architecture decision.** Compare implementation language, GUI/runtime, and layering using the inventory. Evaluate fidelity, text shaping, accessibility, keyboard/focus behavior, responsiveness, theming, localization, Wayland/Hyprland integration, maintainability, packaging, and testability. Prototype narrowly. Record tradeoffs and ask the user when the choice materially affects scope or experience. Do not begin a broad UI rewrite first.
 3. **Core behavior.** Port or replace pure rules with tests against reference behavior. Revisit Windows assumptions such as path casing, drive roots, separators, sorting, and culture; do not carry them into Linux without evidence.
 4. **Filesystem foundation.** Define Linux path/metadata/permission behavior, symlinks, hidden files, mounts, enumeration, watching, and safe file operations. Test with temporary fixtures, including errors and recovery. Account for Linux filename and case-sensitivity semantics.
@@ -27,7 +27,10 @@ Work one bounded module at a time. Dependencies and acceptance criteria must be 
 7. **Presentation modules.** Recreate the current shell and views using the selected architecture. Work screen/control/interaction slice by slice. Compare the Linux implementation with the reference after each slice; preserve all features, states, and access paths.
 8. **Hardening and release.** Validate keyboard and accessibility behavior, localization, resizing/scaling, performance, data safety, packaging, clean installation, launch/update/uninstall behavior, and required permissions on Omarchy.
 
-The first task is the baseline inventory. Do not skip directly to app-shell implementation.
+**Current continuation point (2026-12-09):** Module 5 slices 1–3 are complete;
+Module 5 slice 4 is next. Use `docs/OMARCHY-NEXT-AGENT-PROMPT.md` for its
+Step 0 gate and acceptance criteria. Do not repeat the completed inventory or
+skip ahead to shell/settings UI work.
 
 ## Current stage
 
@@ -63,10 +66,13 @@ UI, Module 6 services, or `src/` edits.
 
 ## Remaining work (estimate)
 
-An estimate, not a schedule: the migration has no committed timeline, the
-sandbox cannot verify any desktop claim, and every user-facing slice still owes
-a parity gate that needs a Windows capture no sandbox has. Counts are of
-**bounded slices**, sized like the ones completed so far (one layer or one
+**Snapshot: 2026-12-09, after Module 5 slice 3.** Eleven bounded slices are
+complete and approximately **24–35 remain** (about **69–76%** of the estimated
+slice count). This is an effort-range estimate, not a schedule.
+
+There is no committed timeline. Every user-facing slice still owes a parity
+gate requiring Windows captures that this sandbox cannot produce. Counts are
+of **bounded slices**, sized like the ones completed so far (one layer or one
 screen/interaction area per slice, each with tests, a slice doc, and its own
 verification run). The reference is ~149k lines of C# and 138 XAML files; the
 prototype is ~9.5k lines of C++ src plus ~7.3k lines of tests, so the shape of
@@ -100,9 +106,8 @@ By module, the remaining slices are Module 3: 1–2, Module 4: 0, Module 5:
 prototype is ~9.5k lines of C++ src plus ~7.3k lines of tests. The foundation
 layers are the cheap, highly testable third of the migration; the presentation
 and integration modules (Modules 6–7, ~18–26 slices of the remainder) are the
-bulk of the effort and are the ones that cannot be *verified* in a sandbox. At
-the pace of the last five sessions (one slice each, including the review gate
-and the environment rebuild) this is dozens of sessions, not a few. The
+bulk of the effort and are the ones that cannot be *verified* in a sandbox.
+This remains a multi-slice program, not a short final polish pass. The
 presentation module alone is larger than everything completed so far combined.
 
 **Confidence is asymmetric.** Modules 4 and 5 are the most predictable — pure

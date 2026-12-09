@@ -139,7 +139,8 @@ open-with machinery:
   `mimeapps.list` files (precedence order) and desktop-entry roots to resolve
   a default handler: RFC 2045-validated, lowercased MIME types; strict
   desktop-id grammar (`[A-Za-z0-9._-]` components, no `.`/`..`, `.desktop`
-  suffix) plus `realpath()` containment for symlinked entries;
+  suffix, ≤64 components) plus descriptor-relative no-follow containment for
+  every filesystem component of the id (slice 4 — see below);
   `[Default Applications]` with `[Added Associations]` fallback filtered by
   per-type `[Removed Associations]`; `Hidden=true` treated as uninstalled;
   first-wins duplicates; malformed lines skipped with diagnostics; explicit
@@ -180,8 +181,31 @@ It reports caller-supplied service observations and read/search/write access
 separately; it neither lists nor writes caches, decodes images, queries D-Bus,
 nor claims an item is valid. The fallback is icon-only with item status unknown;
 this headless boundary is not wired to the shell. See
-`docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for limits, tests and the
-pre-existing MIME intermediate-symlink containment blocker.
+`docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for limits and tests; the MIME
+intermediate-symlink containment blocker it found is fixed in slice 4 below.
+
+## Module 6, slice 4 — MIME desktop-entry containment hardening
+
+`readDesktopEntry()` in `mime_open_with.{h,cpp}` now fails closed for every
+component of a slash-separated desktop file id. The injected root is opened
+`O_PATH|O_DIRECTORY|O_CLOEXEC`; each directory component is opened
+descriptor-relative with `O_PATH|O_DIRECTORY|O_NOFOLLOW` and re-checked with
+`fstat` (symlinked components — including dangling and in-root ones — are
+rejected as `EscapedRoot`); the leaf is classified with
+`fstatat(..., AT_SYMLINK_NOFOLLOW)`, opened `O_RDONLY|O_NOFOLLOW`, and
+re-checked with `fstat` (regular file, size cap, single hard link) before a
+bounded read. A final symlink must `realpath()` into the same root and its
+target path is then walked the same way — `realpath` is a containment
+predicate only, never opened directly. Subdirectory ids remain supported
+(the desktop-entry specification allows them); roots are probed
+independently so one bad root cannot suppress another. `O_PATH` is
+Linux-specific (fine for Omarchy). **Residual TOCTOU:** `O_NOFOLLOW` blocks
+symlink swaps but not a privileged directory replacement; consumers must
+revalidate at use time, and the result is detection data, never an
+authorization token. Public signatures and diagnostic vocabulary are
+unchanged; behavior changes (in-root intermediate symlinks and hardlinked
+leaves now rejected, additive anomaly notes) are documented in
+`docs/OMARCHY-MIME-CONTAINMENT-SLICE.md`.
 
 ## Settings archive and import recovery (Module 5, slice 4)
 
@@ -309,15 +333,18 @@ remains unverified.
 ## Current verification status
 
 - The project and all **16** test executables compiled with
-  `-Wall -Wextra -Wpedantic` using static Qt 6.5.3. The new
-  `desktop-thumbnail` test passed ASan + UBSan + LSan; Qt was not instrumented.
-  MIME desktop-entry containment has a confirmed intermediate-symlink escape;
-  it is the next slice and must not be relied on by any launcher.
+  `-Wall -Wextra -Wpedantic` using static Qt 6.5.3. The
+  `desktop-thumbnail` and `desktop-mime` tests passed ASan + UBSan + LSan
+  (7 groups in `desktop-mime` after slice 4); Qt was not instrumented.
+  MIME desktop-entry root containment is hardened as of slice 4
+  (`docs/OMARCHY-MIME-CONTAINMENT-SLICE.md`); a launcher consumer must
+  still revalidate at use time (residual TOCTOU is documented there).
 - Fixture-safe filtered CTest: **11/12** native, the known static no-ICU
   `name-comparison` failure; **12/12** ICU re-check, one existing `chown` skip.
   Four unsafe legacy targets were excluded; this is not a full-suite pass.
-  See `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for exact commands and
-  the pre-edit baseline. No real desktop parity is established.
+  See `docs/OMARCHY-MIME-CONTAINMENT-SLICE.md` (latest) and
+  `docs/OMARCHY-THUMBNAIL-CAPABILITY-SLICE.md` for exact commands and
+  pre-edit baselines. No real desktop parity is established.
 - Runtime: earlier headless fixture tests exercised the Details view,
   `FsEntryModel`, `NameOrderProxyModel`, live `DirectoryWatcher` batches,
   `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link dimming, read-only

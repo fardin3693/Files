@@ -59,7 +59,7 @@ pacman -Q qt6-base qt6-wayland cmake
 
 ## Out of scope (later modules)
 
-Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, the full 174-action system, status selection counts, settings/import UI, archive import/export, tag UI, git, previews, properties, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets. Module 5 now has headless preference adapters, but none are wired to the shell or presented in UI.
+Grid/Cards/Column views, dual-pane, back/forward history, path breadcrumbs/suggestions, search, command palette, the full 174-action system, status selection counts, settings/import UI, general file-archive operations and settings-archive UI, tag UI, git, previews, properties, cloud/WSL/network, Fluent theme reproduction, localization, accessibility audit, packaging, and non-Omarchy targets. Module 5 has headless preference adapters and a bounded settings-archive import/export boundary, but they are not wired to the shell or presented in UI.
 
 ## Settings persistence and adapters (Module 5, slices 2–3)
 
@@ -286,9 +286,10 @@ Tests: `fs-foundation`, `fs-operations`, `fs-watcher`, `fs-mounts`, and
 `QApplication` for `fs-wiring`, every fixture a disposable `QTemporaryDir`,
 synthetic mountinfo strings, and raw inotify-event injection; one documented
 skip in `fs-foundation` where the sandbox forbids `chown`, and real cross-mount
-`EXDEV` coverage in `fs-operations` using `/dev/shm` tmpfs vs `/tmp` ext4). The
-only live system access is a read-only `/proc/self/mountinfo` read; no test
-mounts, unmounts, or writes to a real volume or real user Trash.
+`EXDEV` coverage in `fs-operations` using `/dev/shm` tmpfs vs `/tmp` ext4).
+Those historical runs also queried live mount information and root capacity;
+no test mounted or unmounted a volume or modified a real user Trash. The latest
+fixture-only verification excluded the affected tests (see below).
 `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`,
 `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`, and `docs/OMARCHY-FS-WIRING-SLICE.md`
 record the reference mappings, decisions, verification matrices, and what
@@ -296,24 +297,24 @@ remains unverified.
 
 ## Current verification status
 
-- Build: **the prototype and all 14 test executables compile with no warnings**
-  (`-Wall -Wextra -Wpedantic`) against Qt 6.5.3 built from the pinned `qtbase`
-  tag inside the sandbox. Settings-store (14 groups), settings-adapters (7
-  groups), settings-archive (12 groups), and desktop-mime (6 groups) passed
-  ASan + UBSan + LSan; see `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` for commands
-  and exact results.
-- Tests: **13/14** CTest targets pass with the static `-no-icu` build. The sole
-  failure is `name-comparison`, because POSIX collation in this Qt build does
-  not support case-insensitive comparison (`A`/`a`). All **14/14** pass when
-  re-linked against the ICU-enabled Qt 6.5.3 runtime
-  (`PySide6-Essentials==6.5.3` wheel; recipe in
-  `docs/OMARCHY-NAME-SORT-SLICE.md`). The filesystem foundation's ownership
-  test reports its expected sandbox `chown` skip and exits successfully.
-- Runtime: the Details view, `FsEntryModel`, `NameOrderProxyModel`, live
-  `DirectoryWatcher` batches, `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link
-  dimming, read-only `Drives` formatting, sandboxed rename/trash, and the
-  settings adapter's separate dotfile/explicit-hidden policy were exercised
-  headlessly on disposable fixtures. No persisted settings are yet loaded by
+- Build: the prototype and all **15** test executables compiled without
+  project warnings (`-Wall -Wextra -Wpedantic`) against static Qt 6.5.3 during
+  Module 6 slice 2. `desktop-trash` passed ASan + UBSan + LSan; earlier settings
+  and MIME sanitizer results are recorded in their respective slice reports.
+- Latest tests (2026-12-09): the fixture-safe subset passed **10/11** native
+  CTest targets, with only the known static `-no-icu` `name-comparison`
+  failure, and **11/11** ICU-enabled re-check targets (one existing sandbox
+  `chown` skip). Four legacy targets were excluded because they use live mount
+  information, `/dev/shm`, or a fixed non-fixture path. These are **not** full
+  suite results. The earlier full-suite 13/14 native and 14/14 ICU results
+  predate the Trash target. See `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` for
+  exact coverage, commands, and limitations.
+- Runtime: earlier headless fixture tests exercised the Details view,
+  `FsEntryModel`, `NameOrderProxyModel`, live `DirectoryWatcher` batches,
+  `IN_Q_OVERFLOW` reconciliation, dotfile/broken-link dimming, read-only
+  `Drives` formatting, sandboxed rename/trash, and the settings adapter's
+  separate dotfile/explicit-hidden policy. Some of those historical targets were
+  excluded from the latest run above. No persisted settings are yet loaded by
   the prototype shell.
 - Desktop parity: **unverified**. No display server, AT-SPI, Hyprland, or
   Wayland session exists in the sandbox, and no Omarchy/Arch packaging was run.

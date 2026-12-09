@@ -29,9 +29,10 @@ Work one bounded slice at a time within the modules below. Dependencies and acce
 
 **Current continuation point (2026-12-09):** Module 6 slices 1–2 provide
 headless MIME/open-with and Trash capability boundaries. The Trash detector
-is advisory and unwired; see `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`. Archive
-recovery remains unwired; theme-asset installation is not implemented. No
-Module 7 UI work has been added.
+is advisory and unwired; see `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md`. Slice 2
+is implemented on the current branch in open PR #18, not yet merged as of this
+snapshot. Archive recovery remains unwired; theme-asset installation is not
+implemented. Slice 2 added no Module 7 UI work; the shell remains a prototype.
 
 ## Current stage
 
@@ -42,7 +43,7 @@ Module 7 UI work has been added.
 | 3. Core behavior | In progress — name/Size/Date ordering and classification are done; Module 5 slice 3 now supplies the typed `SortOptions` snapshot, proxy inputs for sort direction and folder/file priority, and hidden-item filtering. Group-by rendering and Type-column parity remain (Type depends on Module 6 MIME/archive classification) | `docs/OMARCHY-NAME-SORT-SLICE.md`, `docs/OMARCHY-SORT-PARITY-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md` |
 | 4. Filesystem foundation | Done (slices 1–4) — Linux path semantics, entry metadata, enumeration with structured errors, safe file operations (copy, move/rename, trash vs permanent delete, conflict policies, cancellation, containment), inotify directory watching with coalesced batches and rescan recovery, `/proc/self/mountinfo` + `statvfs` volume discovery, and `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` wired into `linux/src/main.cpp` replacing `QFileSystemModel` (udisks2 hotplug/mount/eject remain Module 6) | `docs/OMARCHY-FS-FOUNDATION-SLICE.md`, `docs/OMARCHY-FS-OPERATIONS-SLICE.md`, `docs/OMARCHY-FS-WATCH-MOUNTS-SLICE.md`, `docs/OMARCHY-FS-WIRING-SLICE.md` |
 | 5. Settings and persistence | Persistence slices 1–4 implemented: source-verified inventory/schema; `SettingsStore`; typed adapters; bounded ZIP import/export, legacy mappings, and durable multi-file roll-forward/recovery. Recovery is not called by the prototype shell; selected theme-asset installation remains open. No Settings UI or shell preference wiring has been added. | `docs/OMARCHY-SETTINGS-INVENTORY.md`, `docs/OMARCHY-SETTINGS-STORE-SLICE.md`, `docs/OMARCHY-SETTINGS-ADAPTERS-SLICE.md`, `docs/OMARCHY-SETTINGS-ARCHIVE-SLICE.md` |
-| 6. Desktop integrations | In progress — slices 1–2 complete: Trash capability inspection (read-only, injected roots and storage facts) and headless MIME/open-with capability detection (`xdg-mime`/`gio` probing against injected search paths; default-handler resolution from synthetic `mimeapps.list` and desktop-entry roots; structured results, no handler launching, no shell wiring) | `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`, `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` |
+| 6. Desktop integrations | In progress — slices 1–2 implemented (slice 2 in open PR #18 at this snapshot): Trash capability inspection (read-only, injected roots and storage facts) and headless MIME/open-with capability detection (`xdg-mime`/`gio` probing against injected search paths; default-handler resolution from synthetic `mimeapps.list` and desktop-entry roots; structured results, no handler launching, no shell wiring) | `docs/OMARCHY-MIME-OPEN-WITH-SLICE.md`, `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` |
 | 7. Presentation modules | Shell slice only (`linux/src/main.cpp`, now backed by `src/fs/` + `FsEntryModel` + `DirectoryWatcher` + read-only `Drives` inside a disposable `QTemporaryDir` sandbox) | `linux/README.md` |
 | 8. Hardening and release | Not started | — |
 
@@ -60,30 +61,33 @@ Completed bounded slices and their verification/step-0 review records:
 
 - **Module 6, slice 2 (Trash capability detection):** `docs/OMARCHY-TRASH-CAPABILITY-SLICE.md` (injected roots and storage facts, read-only layout and `.trashinfo` inspection; no moves, UI, or shell integration).
 
-**Next bounded task:** choose one remaining Module 6 service, such as thumbnail
-capability detection, with synthetic roots and no UI or launcher behavior.
-Keep archive recovery and selected theme-asset installation unwired until their
-future consumers are implemented. See `docs/OMARCHY-NEXT-AGENT-PROMPT.md`.
+**Next bounded task:** Module 6 slice 3, read-only thumbnail capability
+inspection using synthetic roots and service facts, with no UI or launcher
+behavior. Do not wire archive recovery or implement theme-asset installation in
+this slice. The copy-ready task and safety gate are in
+`docs/OMARCHY-NEXT-AGENT-PROMPT.md`.
 
 ## Remaining work (estimate)
 
 **Snapshot: 2026-12-09, after Module 6 slice 2.** Fourteen bounded slices are
-complete and approximately **21–32 remain** (about **60–70%** of the estimated
-slice count). This is an effort-range estimate, not a schedule.
+implemented (slice 2 is in an open PR) and approximately **21–32 remain**
+(about **60–70%** of the estimated slice count). This is a low-confidence
+planning range, not an estimate of elapsed time or engineering hours.
 
 There is no committed timeline. Every user-facing slice still owes a parity
 gate requiring Windows captures that this sandbox cannot produce. Counts are
-of **bounded slices**, sized like the ones completed so far (one layer or one
-screen/interaction area per slice, each with tests, a slice doc, and its own
-verification run). The reference is ~149k lines of C# and 138 XAML files; the
-prototype is ~10.2k lines of C++ src plus ~8.1k lines of tests, so the shape of
-the work ahead is much larger than the work done.
+of **bounded slices** (one layer or one screen/interaction area per slice, each
+with tests, a slice doc, and its own verification run); slices vary greatly in
+size and can be split further. For context, tracked reference files contain
+~149k C# lines and 138 XAML files; tracked Linux `.cpp` files contain ~12.0k
+source lines and ~9.1k test lines, excluding headers. Line counts do not measure
+feature parity or predict the effort remaining.
 
 | Module | Slices left (est.) | What is left | Notes |
 |---|---|---|---|
 | 3. Core behavior | 1–2 | Group-by presentation/helper and Type-column ordering | The basic `SortOptions` snapshot, sort-key selection, folder/file priority flags, and hidden-item filter boundary are in slice 3; Type ordering still depends on Module 6 |
 | 4. Filesystem foundation | 0 | Complete (slices 1–4 done and wired into the prototype shell) | udisks2-style hotplug/mount/eject and background off-UI-thread enumeration belong to Modules 6/8 |
-| 5. Settings and persistence | 0 | Complete for this bounded persistence milestone; shell startup recovery and theme-asset installation remain intentionally unwired/open | Slices 1–4 (inventory, Qt Core store, adapters, archive/import hardening) are implemented; see the slice-4 verification record for the native no-ICU exception and ICU/sanitizer results |
+| 5. Settings and persistence | 0 for the persistence milestone; integration not itemized | Persistence slices 1–4 are implemented; shell startup recovery and theme-asset installation remain open | Plan these in future consumer slices; they may increase the total estimate. See the slice-4 verification record for test limitations |
 | 6. Desktop integrations | 4–6 | Trash operations/restore, portals, thumbnails, previews, archives, git columns, cloud/network (gvfs), status center | MIME/open-with and Trash capability detection done in slices 1–2; each remaining service needs its own detect/fallback contract (§5 of the architecture doc) |
 | 7. Presentation modules | 12–18 | Shell chrome (toolbar, breadcrumbs, command palette), 4 layouts (Details/Grid/Cards/Column), dual-pane, sidebar sections, panes (info/preview/shelf), home widgets (5), 12 settings pages, 11 properties pages, 16 dialogs, 174 actions + keybindings, theming, localization (49 locales), accessibility | The largest module by far; every slice needs the Windows parity gate |
 | 8. Hardening and release | 4–6 | Keyboard/AT-SPI audit, scaling/localization pass, performance at 10k+ items, packaging, install/update/uninstall, clean-room Omarchy test | Cannot start meaningfully before 5–7 |
@@ -93,30 +97,30 @@ the work ahead is much larger than the work done.
 
 | | Slices |
 |---|---|
-| **Completed** | **14** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 4, Module 6: 2) |
+| **Implemented** | **14** (Module 1: 1, Module 2: 1, Module 3: 2, Module 4: 4, Module 5: 4, Module 6: 2; latest slice is in an open PR) |
 | **Remaining** | **~21–32** |
 | — engineering | ~12–19 |
 | — verification / hardening | ~9–13 |
 | **Total scope** | **~35–46** |
 
-By module, the remaining slices are Module 3: 1–2, Module 4: 0, Module 5: 0,
-Module 6: 4–6, Module 7: 12–18, Module 8: 4–6.
+The itemized ranges are Module 3: 1–2, Module 4: 0, Module 5 persistence
+milestone: 0, Module 6: 4–6, Module 7: 12–18, and Module 8: 4–6. Open
+Module 5 consumer/integration work is not separately sized and may add slices.
 
-**Roughly 30–40% of the slice work is done, but only a small fraction of the
-*line* work:** the reference is ~149k lines of C# and 138 XAML files, and the
-prototype is ~10.2k lines of C++ src plus ~8.1k lines of tests. The foundation
-layers are the cheap, highly testable third of the migration; the presentation
-and integration modules (Modules 6–7, ~16–24 slices of the remainder) are the
-bulk of the effort and are the ones that cannot be *verified* in a sandbox.
-This remains a multi-slice program, not a short final polish pass. The
-presentation module alone is larger than everything completed so far combined.
+**Roughly 30–40% of the estimated slice count is implemented**, not necessarily
+30–40% of the time or effort. The presentation and integration modules
+(Modules 6–7, ~16–24 slices of the remainder) carry substantial implementation
+and real-desktop verification work; several service families may require more
+than the current 4–6 integration slices. This remains a multi-slice program,
+not a short final polish pass.
 
-**Confidence is asymmetric.** Modules 4 and 5 are the most predictable — pure
-data and filesystem work, fully fixture-testable, no display needed. Modules 6
-and 7 are where estimates usually slip: their acceptance criteria depend on
-services and a compositor that do not exist in the sandbox, and Module 7 owes a
-Windows screenshot capture that no sandbox can produce, so its slices can be
-implemented but not *verified* until a real Omarchy machine runs them.
+**Confidence is asymmetric.** Much of the foundation is testable without a
+display, although four older filesystem targets were excluded from the latest
+fixture-only run. Modules 6 and 7 are where estimates may slip: their full
+acceptance criteria depend on services and a compositor that do not exist in
+the sandbox. Module 7 also owes Windows screenshot captures that this sandbox
+cannot produce; those slices can be implemented but not fully *verified* until
+reference and real Omarchy evidence are available.
 
 Cross-cutting debt that must be paid before release, and should not be silently
 absorbed into an unrelated module:
